@@ -5,7 +5,9 @@ import {
 } from "../../../packages/capture";
 import { decode } from "../../../packages/protocols";
 import { FlowTracker, summarize } from "../../../packages/flows";
-import { analyzeTcp } from "../../../packages/analyzers/tcp";
+import { analyzeTcp, type Finding } from "../../../packages/analyzers/tcp";
+import { TopologyTracker } from "../../../packages/visualization/topology";
+import { parseFilter } from "../../../packages/capture/filter";
 import { ProtocolTracker } from "../../../packages/analyzers/protocols";
 import { reassemble } from "../../../packages/reassembly";
 import {
@@ -19,6 +21,7 @@ let source: ByteSource | undefined;
 let index: CaptureIndex | undefined;
 let job = 0;
 let tracker = new FlowTracker();
+let layers: string[][] = [];
 function send(message: Response, transfer: Transferable[] = []) {
 	self.postMessage(message, { transfer });
 }
@@ -46,7 +49,9 @@ async function handle(request: Request) {
 		source = fileSource(request.file);
 		index = undefined;
 		tracker = new FlowTracker();
+		layers = [];
 		const application = new ProtocolTracker();
+		const topology = new TopologyTracker();
 		const current = job;
 		const input = source;
 		index = await indexCapture(input, async (bytes, packets) => {
@@ -65,6 +70,8 @@ async function handle(request: Request) {
 			protocols[d.protocol] = (protocols[d.protocol] ?? 0) + 1;
 			tracker.add(frame, d);
 			application.add(frame, d);
+			topology.add(frame, d);
+			layers.push(d.layers.map((l) => l.name));
 			if (d.warnings.length || frame.capturedLength < frame.originalLength)
 				warned++;
 			if (frame.timestampNs !== null) {
@@ -74,6 +81,17 @@ async function handle(request: Request) {
 			}
 			if (frame.id % 1024 === 0)
 				await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+		const tcpFindings: Finding[] = [];
+		let findingLimit = false;
+		for (const flow of tracker.flows) {
+			const found = analyzeTcp(flow).findings;
+			const remaining = 10000 - tcpFindings.length;
+			tcpFindings.push(...found.slice(0, remaining));
+			if (found.length > remaining) {
+				findingLimit = true;
+				break;
+			}
 		}
 		const { frames, ...metadata } = index;
 		send({
@@ -88,11 +106,19 @@ async function handle(request: Request) {
 			flows: tracker.flows.map(summarize),
 			flowLimit: tracker.limited,
 			application: application.finish(),
+			tcpFindings,
+			findingLimit,
+			edges: topology.list(),
+			topologyLimit: topology.limited,
 		});
 	} else if (request.job === job && index && source) {
 		if (request.kind === "page") {
 			const rows: Row[] = [];
-			for (const frame of index.frames.slice(
+			const predicate = parseFilter(request.filter);
+			const matches = index.frames.filter((f) =>
+				predicate(f.id, layers[f.id - 1] ?? []),
+			);
+			for (const frame of matches.slice(
 				request.start,
 				request.start + PAGE_SIZE,
 			)) {
@@ -110,7 +136,13 @@ async function handle(request: Request) {
 						frame.capturedLength < frame.originalLength,
 				});
 			}
-			send({ job, kind: "page", token: request.token, rows });
+			send({
+				job,
+				kind: "page",
+				token: request.token,
+				rows,
+				total: matches.length,
+			});
 		} else if (request.kind === "story") {
 			const flow = tracker.flows.find((f) => f.id === request.id);
 			if (!flow) throw new Error("Unknown flow ID");

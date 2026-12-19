@@ -247,6 +247,31 @@ input[type="range"] {
 	padding: 5px;
 	border: 1px solid var(--border);
 }
+input:not([type="range"]):not([type="checkbox"]):not([type="file"]) {
+	max-width: 100%;
+	min-width: 0;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border);
+	padding: 8px;
+	font: inherit;
+}
+.terminal-log {
+	min-height: 180px;
+	max-height: 55vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font: 13px var(--technical);
+	background: var(--panel);
+	border: 1px solid var(--border);
+	padding: 12px;
+}
+.flow-row svg {
+	width: 100%;
+	height: auto;
+	display: block;
+}
 .warning {
 	color: var(--fault);
 	font-size: 13px;

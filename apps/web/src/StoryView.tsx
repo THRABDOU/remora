@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
 import { makeTimeline, positionAt } from "../../../packages/timeline";
+import { exportStory } from "./export-story";
 
 export function StoryView({
 	story,
 	inspect,
 	step,
 	setStep,
+	initialPlaying,
 }: {
 	story: Story;
 	inspect: (id: number, evidence?: Evidence) => void;
 	step: number;
 	setStep: (step: number) => void;
+	initialPlaying: boolean;
 }) {
-	const [playing, setPlaying] = useState(false);
+	const [playing, setPlaying] = useState(initialPlaying);
 	const [speed, setSpeed] = useState(1);
 	const [loop, setLoop] = useState(false);
 	const [compress, setCompress] = useState(true);
@@ -76,6 +79,19 @@ export function StoryView({
 		<>
 			<h2>TCP story</h2>
 			<p>{story.summary}</p>
+			<details>
+				<summary>Export story locally</summary>
+				<p>Exports may contain sensitive addresses and packet evidence.</p>
+				{(["json", "txt", "svg", "png"] as const).map((format) => (
+					<button
+						type="button"
+						key={format}
+						onClick={() => exportStory(story, format, step)}
+					>
+						Save {format.toUpperCase()}
+					</button>
+				))}
+			</details>
 			<div className="pagination">
 				<button
 					type="button"

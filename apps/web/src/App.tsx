@@ -11,6 +11,9 @@ import { StoryView } from "./StoryView";
 import { Organism } from "./Organism";
 import { BitInspector } from "./BitInspector";
 import { pcap, handshake } from "../../../samples/normal/synthetic";
+import { parseFilter } from "../../../packages/capture/filter";
+import { exportStory } from "./export-story";
+import { Terminal } from "./Terminal";
 import "./workspace.css";
 
 type Complete = Extract<Response, { kind: "complete" }>;
@@ -28,6 +31,17 @@ export function App() {
 	const [storyStep, setStoryStep] = useState(0);
 	const [flowId, setFlowId] = useState("");
 	const [flowPage, setFlowPage] = useState(0);
+	const [flowQuery, setFlowQuery] = useState("");
+	const [flowSort, setFlowSort] = useState(false);
+	const [filter, setFilter] = useState("");
+	const [filterInput, setFilterInput] = useState("");
+	const [filterError, setFilterError] = useState("");
+	const [filteredTotal, setFilteredTotal] = useState(0);
+	const [findingPage, setFindingPage] = useState(0);
+	const [edgePage, setEdgePage] = useState(0);
+	const [ascii, setAscii] = useState(false);
+	const [fish, setFish] = useState(true);
+	const [playOnOpen, setPlayOnOpen] = useState(false);
 	const picker = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(""),
 		[size, setSize] = useState(0);
@@ -40,7 +54,14 @@ export function App() {
 		[detail, setDetail] = useState<Detail>();
 	const [field, setField] = useState<Field>(),
 		[tab, setTab] = useState<
-			"Overview" | "Packets" | "Flows" | "Replay" | "Findings"
+			| "Overview"
+			| "Packets"
+			| "Flows"
+			| "Replay"
+			| "Findings"
+			| "Topology"
+			| "Terminal"
+			| "Settings"
 		>("Overview");
 	const [bytePage, setBytePage] = useState(0);
 	const [error, setError] = useState(false);
@@ -48,10 +69,16 @@ export function App() {
 	function post(request: Request) {
 		worker.current?.postMessage(request);
 	}
-	function requestPage(start: number) {
+	function requestPage(start: number, query = filter) {
 		setPage(start);
 		setRows([]);
-		post({ job: job.current, kind: "page", start, token: ++pageToken.current });
+		post({
+			job: job.current,
+			kind: "page",
+			start,
+			token: ++pageToken.current,
+			filter: query,
+		});
 	}
 	function select(id: number, evidence?: Evidence) {
 		evidenceTarget.current = evidence;
@@ -92,6 +119,14 @@ export function App() {
 		setStoryStep(0);
 		setFlowId("");
 		setFlowPage(0);
+		setFilter("");
+		setFilterInput("");
+		setFilterError("");
+		setFilteredTotal(0);
+		setFindingPage(0);
+		setEdgePage(0);
+		setFlowQuery("");
+		setPlayOnOpen(false);
 		evidenceTarget.current = undefined;
 	}
 	function open(file: File) {
@@ -128,10 +163,13 @@ export function App() {
 				setComplete(m);
 				setLoading(false);
 				setStatus(m.index.partial ? "Partial capture" : "Capture indexed");
-				requestPage(0);
+				requestPage(0, "");
 				if (m.count) select(1);
 			}
-			if (m.kind === "page" && m.token === pageToken.current) setRows(m.rows);
+			if (m.kind === "page" && m.token === pageToken.current) {
+				setRows(m.rows);
+				setFilteredTotal(m.total);
+			}
 			if (m.kind === "story" && m.token === storyToken.current) {
 				setStory(m.story);
 				const e = m.story.steps[0]?.evidence.find((e) => e.field === "Flags");
@@ -158,6 +196,99 @@ export function App() {
 		setField(f);
 		setBytePage(Math.floor(f.byteOffset / 256));
 	}
+	function applyFilter(query: string) {
+		try {
+			parseFilter(query);
+			setFilter(query);
+			setFilterInput(query);
+			setFilterError("");
+			requestPage(0, query);
+			return true;
+		} catch (e) {
+			setFilterError(e instanceof Error ? e.message : "Invalid filter");
+			return false;
+		}
+	}
+	function execute(command: string): string {
+		const trimmed = command.trim(),
+			[verb, action, ...rest] = trimmed.split(/\s+/),
+			arg = rest.join(" ");
+		if (verb === "help")
+			return "open | capture info | flows list | flow inspect ID | replay start | replay pause | packet inspect N | filter EXPRESSION | findings list | story export | theme ascii | clear";
+		if (verb === "open" && !action) {
+			picker.current?.click();
+			return "Choose local capture.";
+		}
+		if (verb === "theme" && action === "ascii") {
+			setAscii((v) => !v);
+			return "ASCII mascot toggled.";
+		}
+		if (!complete) return "Open a capture first.";
+		if (verb === "capture" && action === "info")
+			return `${name} | ${complete.count} packets | ${complete.index.format} | ${complete.warned} warned packets`;
+		if (verb === "flows" && action === "list")
+			return (
+				complete.flows
+					.slice(0, 100)
+					.map((f) => `${f.id}: ${f.endpoints.join(" ↔ ")} (${f.count})`)
+					.join("\n") || "No TCP flows."
+			);
+		if (
+			verb === "flow" &&
+			action === "inspect" &&
+			complete.flows.some((f) => f.id === arg)
+		) {
+			openStory(arg);
+			return "Flow opened.";
+		}
+		if (
+			verb === "packet" &&
+			action === "inspect" &&
+			/^\d+$/.test(arg) &&
+			Number(arg) > 0 &&
+			Number(arg) <= complete.count
+		) {
+			select(Number(arg));
+			setTab("Packets");
+			return "Packet opened.";
+		}
+		if (verb === "filter") {
+			const query = trimmed.slice(6).trim();
+			if (applyFilter(query)) {
+				setTab("Packets");
+				return "Filter applied.";
+			}
+			return "Unsupported filter.";
+		}
+		if (verb === "findings" && action === "list")
+			return (
+				allFindings
+					.slice(0, 100)
+					.map((f) => `${f.severity}: ${f.message} (${f.filter})`)
+					.join("\n") || "No findings from current rules."
+			);
+		if (
+			verb === "replay" &&
+			(action === "start" || action === "pause") &&
+			story
+		) {
+			setPlayOnOpen(action === "start");
+			setTab("Replay");
+			return `Replay ${action} requested.`;
+		}
+		if (verb === "story" && action === "export" && story) {
+			exportStory(story, "json", storyStep);
+			return "Local JSON export requested; contains capture addresses/evidence.";
+		}
+		return "Unknown or unavailable command. Type help.";
+	}
+	const allFindings = complete
+		? [...complete.application.findings, ...complete.tcpFindings]
+		: [];
+	const visibleFlows = (complete?.flows ?? []).filter((f) =>
+		f.endpoints.join(" ").toLowerCase().includes(flowQuery.toLowerCase()),
+	);
+	if (flowSort) visibleFlows.sort((a, b) => b.count - a.count);
 	const bytes = detail?.bytes.subarray(bytePage * 256, (bytePage + 1) * 256);
 	return (
 		<>
@@ -196,7 +327,15 @@ export function App() {
 						if (f) open(f);
 					}}
 				>
-					<Organism />
+					{fish &&
+						(ascii ? (
+							<pre
+								role="img"
+								aria-label="ASCII remora"
+							>{`     .||||||||.\n  <==/_________\\=======<\n       \\__/`}</pre>
+						) : (
+							<Organism />
+						))}
 					<h2>Every packet tells a story.</h2>
 					<p>Open or drop a local PCAP or PCAPNG capture.</p>
 					<button
@@ -225,13 +364,25 @@ export function App() {
 				<main className="workspace">
 					<nav aria-label="Workspace">
 						{(
-							["Overview", "Flows", "Replay", "Packets", "Findings"] as const
+							[
+								"Overview",
+								"Flows",
+								"Replay",
+								"Packets",
+								"Topology",
+								"Findings",
+								"Terminal",
+								"Settings",
+							] as const
 						).map((t) => (
 							<button
 								type="button"
 								key={t}
 								aria-current={t === tab ? "page" : undefined}
-								onClick={() => setTab(t)}
+								onClick={() => {
+									setPlayOnOpen(false);
+									setTab(t);
+								}}
 							>
 								{t}
 							</button>
@@ -248,6 +399,93 @@ export function App() {
 							</div>
 						)}
 						{error && <p role="alert">{status}</p>}
+						{tab === "Terminal" && <Terminal run={execute} />}
+						{tab === "Settings" && (
+							<>
+								<h2>Settings</h2>
+								<label>
+									<input
+										type="checkbox"
+										checked={fish}
+										onChange={(e) => setFish(e.target.checked)}
+									/>{" "}
+									Show organism
+								</label>
+								<br />
+								<label>
+									<input
+										type="checkbox"
+										checked={ascii}
+										onChange={(e) => setAscii(e.target.checked)}
+									/>{" "}
+									ASCII organism
+								</label>
+								<p>Capture limit 100 MiB · Capture data held in memory only.</p>
+								<button
+									type="button"
+									onClick={() => clear("Local data cleared")}
+								>
+									Clear local data
+								</button>
+							</>
+						)}
+						{complete && tab === "Topology" && (
+							<>
+								<h2>Observed communication</h2>
+								<p>
+									Directed endpoint pairs from captured frames. No physical
+									links inferred.
+								</p>
+								{complete.topologyLimit && (
+									<p>Edge budget reached. View is partial.</p>
+								)}
+								<div className="pagination">
+									<button
+										type="button"
+										disabled={!edgePage}
+										onClick={() => setEdgePage(edgePage - 100)}
+									>
+										Previous
+									</button>
+									<span>{complete.edges.length} observed edges</span>
+									<button
+										type="button"
+										disabled={edgePage + 100 >= complete.edges.length}
+										onClick={() => setEdgePage(edgePage + 100)}
+									>
+										Next
+									</button>
+								</div>
+								{complete.edges.slice(edgePage, edgePage + 100).map((e) => (
+									<article className="flow-row" key={e.id}>
+										<div className="actors">
+											<span>{e.source}</span>
+											<span>{e.destination}</span>
+										</div>
+										<svg
+											viewBox="0 0 500 28"
+											role="img"
+											aria-label={`${e.source} to ${e.destination}`}
+										>
+											<title>Observed communication direction</title>
+											<path
+												d="M12 14H488 M478 8L488 14L478 20"
+												stroke="var(--accent)"
+												strokeWidth="2"
+												fill="none"
+											/>
+										</svg>
+										<small>
+											{e.protocol} · {e.count} packets · Interface{" "}
+											{e.interfaceId}
+										</small>
+										<button type="button" onClick={() => select(e.firstPacket)}>
+											Inspect first packet #{e.firstPacket}
+										</button>
+									</article>
+								))}
+							</>
+						)}
 						{complete && tab === "Findings" && (
 							<>
 								<h2>Protocol findings</h2>
@@ -282,15 +520,38 @@ export function App() {
 								{complete.application.limited && (
 									<p>Application observation budget reached.</p>
 								)}
-								{complete.application.findings.length === 0 && (
-									<p>
-										No findings from current application protocol rules. TCP
-										findings appear in the flow story.
-									</p>
+								{allFindings.length === 0 && (
+									<p>No findings from current protocol rules.</p>
 								)}
-								{complete.application.findings.slice(0, 100).map((f) => (
+								{complete.findingLimit && (
+									<p>Finding budget reached. Analysis is partial.</p>
+								)}
+								<div className="pagination">
+									<button
+										type="button"
+										disabled={!findingPage}
+										onClick={() => setFindingPage(findingPage - 100)}
+									>
+										Previous
+									</button>
+									<span>{allFindings.length} findings</span>
+									<button
+										type="button"
+										disabled={findingPage + 100 >= allFindings.length}
+										onClick={() => setFindingPage(findingPage + 100)}
+									>
+										Next
+									</button>
+								</div>
+								{allFindings.slice(findingPage, findingPage + 100).map((f) => (
 									<article key={f.id} className="finding">
 										<strong>{f.message}</strong>
+										<input
+											aria-label="Wireshark display filter"
+											readOnly
+											value={f.filter}
+											onFocus={(e) => e.target.select()}
+										/>
 										<p>
 											{f.severity} · {f.confidence} confidence
 										</p>
@@ -333,6 +594,25 @@ export function App() {
 						{complete && tab === "Flows" && (
 							<>
 								<h2>TCP conversations</h2>
+								<label>
+									Filter endpoints{" "}
+									<input
+										value={flowQuery}
+										onChange={(e) => {
+											setFlowQuery(e.target.value);
+											setFlowPage(0);
+										}}
+									/>
+								</label>
+								<button
+									type="button"
+									onClick={() => {
+										setFlowSort(!flowSort);
+										setFlowPage(0);
+									}}
+								>
+									{flowSort ? "Sort by capture order" : "Sort by packet count"}
+								</button>
 								{complete.flowLimit && (
 									<p role="status">
 										Flow observation limit reached. Analysis is partial.
@@ -347,16 +627,16 @@ export function App() {
 									>
 										Previous
 									</button>
-									<span>{complete.flows.length} flows</span>
+									<span>{visibleFlows.length} flows</span>
 									<button
 										type="button"
-										disabled={flowPage + 100 >= complete.flows.length}
+										disabled={flowPage + 100 >= visibleFlows.length}
 										onClick={() => setFlowPage(flowPage + 100)}
 									>
 										Next
 									</button>
 								</div>
-								{complete.flows.slice(flowPage, flowPage + 100).map((f) => (
+								{visibleFlows.slice(flowPage, flowPage + 100).map((f) => (
 									<div className="flow-row" key={f.id}>
 										<button type="button" onClick={() => openStory(f.id)}>
 											{f.endpoints.join(" ↔ ")}
@@ -379,6 +659,7 @@ export function App() {
 									inspect={select}
 									step={storyStep}
 									setStep={setStoryStep}
+									initialPlaying={playOnOpen}
 								/>
 							) : (
 								<>
@@ -440,6 +721,23 @@ export function App() {
 						{complete && tab === "Packets" && (
 							<>
 								<h2>Packets</h2>
+								<form
+									onSubmit={(e) => {
+										e.preventDefault();
+										applyFilter(filterInput);
+									}}
+								>
+									<label>
+										Packet filter{" "}
+										<input
+											value={filterInput}
+											onChange={(e) => setFilterInput(e.target.value)}
+											placeholder="tcp or frame.number == 2"
+										/>
+									</label>
+									<button type="submit">Apply</button>
+								</form>
+								{filterError && <p role="alert">{filterError}</p>}
 								<div className="pagination">
 									<button
 										type="button"
@@ -449,13 +747,13 @@ export function App() {
 										Previous page
 									</button>
 									<span>
-										{complete.count ? page + 1 : 0}–
-										{Math.min(page + PAGE_SIZE, complete.count)} /{" "}
-										{complete.count}
+										{filteredTotal ? page + 1 : 0}–
+										{Math.min(page + PAGE_SIZE, filteredTotal)} /{" "}
+										{filteredTotal}
 									</span>
 									<button
 										type="button"
-										disabled={page + PAGE_SIZE >= complete.count}
+										disabled={page + PAGE_SIZE >= filteredTotal}
 										onClick={() => requestPage(page + PAGE_SIZE)}
 									>
 										Next page
