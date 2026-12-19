@@ -9,6 +9,8 @@ function s(timestampNs: bigint | null): Step {
 		source: "a",
 		destination: "b",
 		message: "",
+		messageKey: "tcp.segment",
+		messageParams: {},
 		flags: "",
 		stateBefore: "",
 		stateAfter: "",

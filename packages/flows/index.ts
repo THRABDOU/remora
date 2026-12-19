@@ -71,7 +71,9 @@ export class FlowTracker {
 			this.limited = true;
 			return;
 		}
-		const fields = decoded.layers.find((l) => l.name === "TCP")?.fields ?? [];
+		const fields = decoded.layers
+			.filter((l) => ["TCP", "IPv4", "IPv6"].includes(l.name))
+			.flatMap((l) => l.fields);
 		flow.packets.push({
 			packetId: frame.id,
 			timestampNs: frame.timestampNs,
@@ -86,6 +88,10 @@ export class FlowTracker {
 					"Window",
 					"Source port",
 					"Destination port",
+					"Total length",
+					"Header length",
+					"Payload length",
+					"Data offset",
 				].includes(f.name),
 			),
 			truncated:

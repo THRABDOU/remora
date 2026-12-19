@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
+import { pcap, handshake, tcpFrame } from "../../samples/normal/synthetic";
 
 test("filter, topology, registered terminal and story exports", async ({
 	page,
@@ -48,4 +49,39 @@ test("filter, topology, registered terminal and story exports", async ({
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page.getByRole("button", { name: "Clear local data" }).click();
 	await expect(page.getByText("Local data cleared · Local only")).toBeVisible();
+});
+
+test("findings pages request bounded batches from the worker", async ({
+	page,
+}) => {
+	const bytes = pcap([
+		...handshake(),
+		...Array.from({ length: 150 }, (_, i) =>
+			tcpFrame(16, false, 101 + i, 201, new Uint8Array([i]), 0),
+		),
+	]);
+	await page.goto("/");
+	await page
+		.getByLabel("Capture file")
+		.setInputFiles({
+			name: "zero-window.pcap",
+			mimeType: "application/octet-stream",
+			buffer: Buffer.from(bytes),
+		});
+	await expect(page.getByText("Capture indexed · Local only")).toBeVisible();
+	await page.getByRole("button", { name: "Findings", exact: true }).click();
+	await expect(page.getByText("150 findings", { exact: true })).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "#4 Window", exact: true }),
+	).toBeVisible();
+	await page
+		.locator(".content")
+		.getByRole("button", { name: "Next", exact: true })
+		.click();
+	await expect(
+		page.getByRole("button", { name: "#104 Window", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "#4 Window", exact: true }),
+	).toHaveCount(0);
 });

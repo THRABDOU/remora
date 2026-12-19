@@ -22,6 +22,7 @@ let index: CaptureIndex | undefined;
 let job = 0;
 let tracker = new FlowTracker();
 let layers: string[][] = [];
+let findings: Finding[] = [];
 function send(message: Response, transfer: Transferable[] = []) {
 	self.postMessage(message, { transfer });
 }
@@ -50,6 +51,7 @@ async function handle(request: Request) {
 		index = undefined;
 		tracker = new FlowTracker();
 		layers = [];
+		findings = [];
 		const application = new ProtocolTracker();
 		const topology = new TopologyTracker();
 		const current = job;
@@ -93,6 +95,9 @@ async function handle(request: Request) {
 				break;
 			}
 		}
+		const { findings: protocolFindings, ...applicationMetadata } =
+			application.finish();
+		findings = [...protocolFindings, ...tcpFindings];
 		const { frames, ...metadata } = index;
 		send({
 			job,
@@ -105,8 +110,9 @@ async function handle(request: Request) {
 			warned,
 			flows: tracker.flows.map(summarize),
 			flowLimit: tracker.limited,
-			application: application.finish(),
-			tcpFindings,
+			application: applicationMetadata,
+			findings: findings.slice(0, 100),
+			findingCount: findings.length,
 			findingLimit,
 			edges: topology.list(),
 			topologyLimit: topology.limited,
@@ -142,6 +148,13 @@ async function handle(request: Request) {
 				token: request.token,
 				rows,
 				total: matches.length,
+			});
+		} else if (request.kind === "findings") {
+			send({
+				job,
+				kind: "findings",
+				token: request.token,
+				rows: findings.slice(request.start, request.start + 100),
 			});
 		} else if (request.kind === "story") {
 			const flow = tracker.flows.find((f) => f.id === request.id);

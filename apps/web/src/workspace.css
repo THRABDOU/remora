@@ -69,11 +69,11 @@ button:disabled {
 	align-content: start;
 	gap: 4px;
 }
-.workspace nav button {
+.workspace :where(nav) button {
 	text-align: left;
 	border-color: transparent;
 }
-.workspace nav button[aria-current] {
+.workspace :where(nav) button[aria-current] {
 	color: var(--accent);
 	border-left: 2px solid var(--accent);
 }
@@ -271,6 +271,65 @@ input:not([type="range"]):not([type="checkbox"]):not([type="file"]) {
 	width: 100%;
 	height: auto;
 	display: block;
+}
+.technical,
+.hex,
+.bit-word,
+table,
+.actors,
+.ascii {
+	direction: ltr;
+}
+.landing {
+	gap: 12px;
+}
+.quiz-option {
+	display: block;
+	padding: 8px;
+}
+.lab {
+	max-width: 760px;
+}
+.lab input[readonly] {
+	width: 100%;
+}
+.lab select,
+.landing select {
+	background: var(--panel);
+	color: var(--text);
+	padding: 6px;
+	border: 1px solid var(--border);
+}
+.print-explanation {
+	display: none;
+}
+@media print {
+	body {
+		background: white;
+		color: black;
+	}
+	.bar,
+	.workspace nav,
+	.inspector,
+	footer,
+	.content > label,
+	.lab button,
+	.lab input,
+	.lab select,
+	.lab details,
+	.lab fieldset {
+		display: none;
+	}
+	.workspace {
+		display: block;
+	}
+	.print-explanation {
+		display: block;
+	}
+	.lab {
+		color: black;
+		background: white;
+	}
 }
 .warning {
 	color: var(--fault);

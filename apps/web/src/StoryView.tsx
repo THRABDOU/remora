@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
 import { makeTimeline, positionAt } from "../../../packages/timeline";
 import { exportStory } from "./export-story";
+import type { Language } from "../../../packages/localization/lessons";
+import { translate } from "./localization";
 
 export function StoryView({
 	story,
@@ -9,13 +11,17 @@ export function StoryView({
 	step,
 	setStep,
 	initialPlaying,
+	language,
 }: {
 	story: Story;
 	inspect: (id: number, evidence?: Evidence) => void;
 	step: number;
 	setStep: (step: number) => void;
 	initialPlaying: boolean;
+	language: Language;
 }) {
+	const t = (key: string, params?: Record<string, string | number>) =>
+		translate(language, key, params);
 	const [playing, setPlaying] = useState(initialPlaying);
 	const [speed, setSpeed] = useState(1);
 	const [loop, setLoop] = useState(false);
@@ -77,11 +83,17 @@ export function StoryView({
 	}
 	return (
 		<>
-			<h2>TCP story</h2>
-			<p>{story.summary}</p>
+			<h2>{t("TCP story")}</h2>
+			<p>
+				{language === "en"
+					? story.summary
+					: `${t(story.summaryKey)}${story.summaryParams.intervalNs !== undefined ? ` · ${t("tcp.summary.interval", story.summaryParams)}` : ""}`}
+			</p>
 			<details>
-				<summary>Export story locally</summary>
-				<p>Exports may contain sensitive addresses and packet evidence.</p>
+				<summary>{t("Export story locally")}</summary>
+				<p>
+					{t("Exports may contain sensitive addresses and packet evidence.")}
+				</p>
 				{(["json", "txt", "svg", "png"] as const).map((format) => (
 					<button
 						type="button"
@@ -98,7 +110,7 @@ export function StoryView({
 					disabled={step === 0}
 					onClick={() => manualSeek(step - 1)}
 				>
-					Previous step
+					{t("Previous step")}
 				</button>
 				<span>
 					{step + 1} / {story.steps.length}
@@ -108,7 +120,7 @@ export function StoryView({
 					disabled={step + 1 >= story.steps.length}
 					onClick={() => manualSeek(step + 1)}
 				>
-					Next step
+					{t("Next step")}
 				</button>
 			</div>
 			<div className="pagination">
@@ -119,10 +131,10 @@ export function StoryView({
 						setPlaying(!playing);
 					}}
 				>
-					{playing ? "Pause" : "Play"}
+					{t(playing ? "Pause" : "Play")}
 				</button>
 				<label>
-					Speed{" "}
+					{t("Speed")}{" "}
 					<select
 						value={speed}
 						onChange={(e) => setSpeed(Number(e.target.value))}
@@ -140,7 +152,7 @@ export function StoryView({
 						checked={loop}
 						onChange={(e) => setLoop(e.target.checked)}
 					/>{" "}
-					Loop
+					{t("Loop")}
 				</label>
 				<label>
 					<input
@@ -148,7 +160,7 @@ export function StoryView({
 						checked={compress}
 						onChange={(e) => setCompress(e.target.checked)}
 					/>{" "}
-					Compress idle
+					{t("Compress idle")}
 				</label>
 				<button
 					type="button"
@@ -167,7 +179,7 @@ export function StoryView({
 						);
 					}}
 				>
-					Next finding
+					{t("Next finding")}
 				</button>
 			</div>
 			<input
@@ -214,9 +226,13 @@ export function StoryView({
 							fill="none"
 						/>
 					</svg>
-					<h3>{active.message}</h3>
+					<h3>
+						{language === "en"
+							? active.message
+							: `${t(active.messageKey, active.messageParams)}${active.messageParams.truncated ? ` ${t("tcp.truncated")}` : ""}`}
+					</h3>
 					<p>
-						{active.stateAfter} · {active.confidence} confidence
+						{t(active.stateAfter)} · {active.confidence} confidence
 					</p>
 					<p className="technical">
 						Packet {active.packetIds.join(", ")} ·{" "}
@@ -239,7 +255,9 @@ export function StoryView({
 			{!story.findings.length && <p>No findings from the current TCP rules.</p>}
 			{story.findings.slice(0, 100).map((f) => (
 				<article className="finding" key={f.id}>
-					<strong>{f.message}</strong>
+					<strong>
+						{language === "en" || !f.messageKey ? f.message : t(f.messageKey)}
+					</strong>
 					<p>
 						{f.severity} · {f.confidence} confidence
 					</p>
@@ -258,7 +276,7 @@ export function StoryView({
 				</article>
 			))}
 			{story.findings.length > 100 && <p>Showing first 100 findings.</p>}
-			<h3>Limitations</h3>
+			<h3>{t("Limitations")}</h3>
 			{story.rttSamples.length > 0 && (
 				<>
 					<h3>Matched acknowledgment intervals ({story.rttSamples.length})</h3>
@@ -277,11 +295,43 @@ export function StoryView({
 				</>
 			)}
 			{story.reassembly?.map((r) => (
-				<p key={r.endpoint}>
-					{r.endpoint} · {r.observedBytes} observed payload bytes,{" "}
-					{r.missingBytes} missing within indexed span, {r.conflictingBytes}{" "}
-					conflicting positions{r.limited ? " · Reassembly limited" : ""}
-				</p>
+				<section key={r.endpoint}>
+					<p>
+						{r.endpoint} · {r.observedBytes} observed payload bytes,{" "}
+						{r.missingBytes} missing within indexed span, {r.conflictingBytes}{" "}
+						conflicting positions{r.limited ? " · Reassembly limited" : ""}
+					</p>
+					{r.warnings?.map((w) => (
+						<p key={w}>{w}</p>
+					))}
+					{r.application && (
+						<>
+							<h3>Reassembled {r.application.protocol} fields</h3>
+							{r.application.fields.map((f) => (
+								<div
+									className="flow-row"
+									key={`${f.name}-${f.evidence[0]?.packetId}-${f.evidence[0]?.byteOffset}`}
+								>
+									<strong>
+										{f.name}: {f.value}
+									</strong>
+									<div>
+										{f.evidence.map((e) => (
+											<button
+												type="button"
+												key={`${e.packetId}-${e.byteOffset}`}
+												onClick={() => inspect(e.packetId, e)}
+											>
+												#{e.packetId} bytes {e.byteOffset}–
+												{e.byteOffset + e.byteLength - 1}
+											</button>
+										))}
+									</div>
+								</div>
+							))}
+						</>
+					)}
+				</section>
 			))}
 			<ul>
 				{story.limitations.map((l) => (

@@ -135,3 +135,34 @@ test("truncated payload preserves declared size and suppresses RTT inference", a
 	expect(story.steps[3]?.confidence).toBe("medium");
 	expect(story.rttSamples.some((s) => s.sentPacket === 4)).toBe(false);
 });
+test("split HTTP header is reassembled only across known contiguous bytes", async () => {
+	const a = Uint8Array.from(Buffer.from("GET / HTTP/1."));
+	const b = Uint8Array.from(Buffer.from("1\r\nHost: example.com\r\n\r\n"));
+	const frames = [
+		...handshake(),
+		tcpFrame(16, false, 101, 201, a),
+		tcpFrame(16, false, 101 + a.length, 201, b),
+	];
+	const [flow] = await flowSet(frames);
+	if (!flow) throw Error("Missing flow");
+	const result = await reassemble(
+		flow,
+		async (p) => frames[p.packetId - 1]?.subarray(54) ?? new Uint8Array(),
+	);
+	const field = result[0]?.application?.fields.find(
+		(f) => f.name === "Start line",
+	);
+	expect(field?.value).toBe("GET / HTTP/1.1");
+	expect(field?.evidence.map((e) => e.packetId)).toEqual([4, 5]);
+	const [gapFlow] = await flowSet([
+		...handshake(),
+		tcpFrame(16, false, 101, 201, a),
+		tcpFrame(16, false, 102 + a.length, 201, b),
+	]);
+	if (!gapFlow) throw Error("Missing flow");
+	const gap = await reassemble(
+		gapFlow,
+		async (p) => frames[p.packetId - 1]?.subarray(54) ?? new Uint8Array(),
+	);
+	expect(gap[0]?.application).toBeUndefined();
+});

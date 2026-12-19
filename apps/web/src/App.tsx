@@ -6,7 +6,7 @@ import {
 	type Row,
 } from "./capture-api";
 import type { Field } from "../../../packages/protocols";
-import type { Evidence, Story } from "../../../packages/analyzers/tcp";
+import type { Evidence, Story, Finding } from "../../../packages/analyzers/tcp";
 import { StoryView } from "./StoryView";
 import { Organism } from "./Organism";
 import { BitInspector } from "./BitInspector";
@@ -14,6 +14,14 @@ import { pcap, handshake } from "../../../samples/normal/synthetic";
 import { parseFilter } from "../../../packages/capture/filter";
 import { exportStory } from "./export-story";
 import { Terminal } from "./Terminal";
+import { LabView } from "./LabView";
+import {
+	lessonCapture,
+	isLessonId,
+	type LessonId,
+} from "../../../samples/normal/lessons";
+import { lessons, type Language } from "../../../packages/localization/lessons";
+import { translate } from "./localization";
 import "./workspace.css";
 
 type Complete = Extract<Response, { kind: "complete" }>;
@@ -38,10 +46,16 @@ export function App() {
 	const [filterError, setFilterError] = useState("");
 	const [filteredTotal, setFilteredTotal] = useState(0);
 	const [findingPage, setFindingPage] = useState(0);
+	const [findingRows, setFindingRows] = useState<Finding[]>([]);
+	const findingToken = useRef(0);
 	const [edgePage, setEdgePage] = useState(0);
 	const [ascii, setAscii] = useState(false);
 	const [fish, setFish] = useState(true);
 	const [playOnOpen, setPlayOnOpen] = useState(false);
+	const [language, setLanguage] = useState<Language>("en");
+	const [lesson, setLesson] = useState<LessonId>("tcp");
+	const lessonTarget = useRef<string | undefined>(undefined);
+	const initialLessonOpen = useRef(openLesson);
 	const picker = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(""),
 		[size, setSize] = useState(0);
@@ -62,10 +76,23 @@ export function App() {
 			| "Topology"
 			| "Terminal"
 			| "Settings"
+			| "Lab"
 		>("Overview");
 	const [bytePage, setBytePage] = useState(0);
 	const [error, setError] = useState(false);
 	useEffect(() => () => worker.current?.terminate(), []);
+	useEffect(() => {
+		document.documentElement.lang = language;
+		document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+	}, [language]);
+	useEffect(() => {
+		const params = new URLSearchParams(location.search),
+			id = params.get("lesson");
+		if (isLessonId(id)) {
+			setLesson(id);
+			initialLessonOpen.current(id, params.has("packet"));
+		}
+	}, []);
 	function post(request: Request) {
 		worker.current?.postMessage(request);
 	}
@@ -78,6 +105,16 @@ export function App() {
 			start,
 			token: ++pageToken.current,
 			filter: query,
+		});
+	}
+	function requestFindings(start: number) {
+		setFindingPage(start);
+		setFindingRows([]);
+		post({
+			job: job.current,
+			kind: "findings",
+			start,
+			token: ++findingToken.current,
 		});
 	}
 	function select(id: number, evidence?: Evidence) {
@@ -100,6 +137,7 @@ export function App() {
 		post({ job: job.current, kind: "story", id, token: ++storyToken.current });
 	}
 	function clear(message = "Ready") {
+		lessonTarget.current = undefined;
 		++job.current;
 		worker.current?.terminate();
 		worker.current = null;
@@ -124,13 +162,15 @@ export function App() {
 		setFilterError("");
 		setFilteredTotal(0);
 		setFindingPage(0);
+		setFindingRows([]);
 		setEdgePage(0);
 		setFlowQuery("");
 		setPlayOnOpen(false);
 		evidenceTarget.current = undefined;
 	}
-	function open(file: File) {
+	function open(file: File, focus?: { packet: number; field: string }) {
 		clear();
+		lessonTarget.current = focus?.field;
 		setName(file.name);
 		setSize(file.size);
 		setLoading(true);
@@ -161,15 +201,20 @@ export function App() {
 			}
 			if (m.kind === "complete") {
 				setComplete(m);
+				setFindingRows(m.findings);
 				setLoading(false);
 				setStatus(m.index.partial ? "Partial capture" : "Capture indexed");
 				requestPage(0, "");
-				if (m.count) select(1);
+				if (m.count)
+					select(focus && focus.packet <= m.count ? focus.packet : 1);
+				if (focus) setTab("Packets");
 			}
 			if (m.kind === "page" && m.token === pageToken.current) {
 				setRows(m.rows);
 				setFilteredTotal(m.total);
 			}
+			if (m.kind === "findings" && m.token === findingToken.current)
+				setFindingRows(m.rows);
 			if (m.kind === "story" && m.token === storyToken.current) {
 				setStory(m.story);
 				const e = m.story.steps[0]?.evidence.find((e) => e.field === "Flags");
@@ -186,11 +231,42 @@ export function App() {
 								f.name === target.field && f.byteOffset === target.byteOffset,
 						);
 					if (match) chooseField(match);
+					else if (target.byteOffset + target.byteLength <= m.bytes.length)
+						chooseField({
+							name: target.field,
+							value: "Reassembled field",
+							byteOffset: target.byteOffset,
+							byteLength: target.byteLength,
+							...(target.bitOffset === undefined
+								? {}
+								: { bitOffset: target.bitOffset }),
+							...(target.bitLength === undefined
+								? {}
+								: { bitLength: target.bitLength }),
+						});
+				} else if (lessonTarget.current) {
+					const match = m.decoded.layers
+						.flatMap((l) => l.fields)
+						.find((f) => f.name === lessonTarget.current);
+					if (match) chooseField(match);
+					lessonTarget.current = undefined;
 				}
 			}
 			if (m.kind === "error") fail(m.message);
 		};
 		post({ job: current, kind: "open", file });
+	}
+	function openLesson(id: LessonId, inspect: boolean) {
+		const lessonInfo = lessons[language][id];
+		open(
+			new File(
+				[new Uint8Array(lessonCapture(id)).buffer],
+				`Synthetic ${id.toUpperCase()} lesson.pcap`,
+			),
+			inspect
+				? { packet: lessonInfo.packet, field: lessonInfo.field }
+				: undefined,
+		);
 	}
 	function chooseField(f: Field) {
 		setField(f);
@@ -282,9 +358,7 @@ export function App() {
 		}
 		return "Unknown or unavailable command. Type help.";
 	}
-	const allFindings = complete
-		? [...complete.application.findings, ...complete.tcpFindings]
-		: [];
+	const allFindings = complete?.findings ?? [];
 	const visibleFlows = (complete?.flows ?? []).filter((f) =>
 		f.endpoints.join(" ").toLowerCase().includes(flowQuery.toLowerCase()),
 	);
@@ -297,11 +371,11 @@ export function App() {
 				<span className="muted">LOCAL ENGINE</span>
 				<span className="capture-name">{name}</span>
 				<button type="button" onClick={() => picker.current?.click()}>
-					Open capture
+					{translate(language, "open")}
 				</button>
 				{name && (
 					<button type="button" onClick={() => clear()}>
-						Clear
+						{translate(language, "clear")}
 					</button>
 				)}
 			</header>
@@ -317,7 +391,7 @@ export function App() {
 					event.target.value = "";
 				}}
 			/>
-			{!name ? (
+			{!name && tab !== "Lab" ? (
 				<main
 					className="landing"
 					onDragOver={(e) => e.preventDefault()}
@@ -358,6 +432,20 @@ export function App() {
 					>
 						Try synthetic TCP sample
 					</button>
+					<button type="button" onClick={() => setTab("Lab")}>
+						{translate(language, "Lab")}
+					</button>
+					<label>
+						{translate(language, "language")}{" "}
+						<select
+							value={language}
+							onChange={(e) => setLanguage(e.target.value as Language)}
+						>
+							<option value="en">English</option>
+							<option value="fr">Français</option>
+							<option value="ar">العربية</option>
+						</select>
+					</label>
 					<p className="muted">Files stay on this device.</p>
 				</main>
 			) : (
@@ -373,20 +461,23 @@ export function App() {
 								"Findings",
 								"Terminal",
 								"Settings",
+								"Lab",
 							] as const
-						).map((t) => (
-							<button
-								type="button"
-								key={t}
-								aria-current={t === tab ? "page" : undefined}
-								onClick={() => {
-									setPlayOnOpen(false);
-									setTab(t);
-								}}
-							>
-								{t}
-							</button>
-						))}
+						)
+							.filter((t) => name || t === "Overview" || t === "Lab")
+							.map((t) => (
+								<button
+									type="button"
+									key={t}
+									aria-current={t === tab ? "page" : undefined}
+									onClick={() => {
+										setPlayOnOpen(false);
+										setTab(t);
+									}}
+								>
+									{translate(language, t)}
+								</button>
+							))}
 					</nav>
 					<section className="content">
 						{loading && (
@@ -399,10 +490,43 @@ export function App() {
 							</div>
 						)}
 						{error && <p role="alert">{status}</p>}
+						{tab === "Lab" && (
+							<>
+								<label>
+									{translate(language, "language")}{" "}
+									<select
+										value={language}
+										onChange={(e) => setLanguage(e.target.value as Language)}
+									>
+										<option value="en">English</option>
+										<option value="fr">Français</option>
+										<option value="ar">العربية</option>
+									</select>
+								</label>
+								<LabView
+									language={language}
+									id={lesson}
+									setId={setLesson}
+									open={openLesson}
+								/>
+							</>
+						)}
 						{tab === "Terminal" && <Terminal run={execute} />}
 						{tab === "Settings" && (
 							<>
 								<h2>Settings</h2>
+								<label>
+									{translate(language, "language")}{" "}
+									<select
+										value={language}
+										onChange={(e) => setLanguage(e.target.value as Language)}
+									>
+										<option value="en">English</option>
+										<option value="fr">Français</option>
+										<option value="ar">العربية</option>
+									</select>
+								</label>
+								<br />
 								<label>
 									<input
 										type="checkbox"
@@ -520,7 +644,7 @@ export function App() {
 								{complete.application.limited && (
 									<p>Application observation budget reached.</p>
 								)}
-								{allFindings.length === 0 && (
+								{complete.findingCount === 0 && (
 									<p>No findings from current protocol rules.</p>
 								)}
 								{complete.findingLimit && (
@@ -530,20 +654,20 @@ export function App() {
 									<button
 										type="button"
 										disabled={!findingPage}
-										onClick={() => setFindingPage(findingPage - 100)}
+										onClick={() => requestFindings(findingPage - 100)}
 									>
 										Previous
 									</button>
-									<span>{allFindings.length} findings</span>
+									<span>{complete.findingCount} findings</span>
 									<button
 										type="button"
-										disabled={findingPage + 100 >= allFindings.length}
-										onClick={() => setFindingPage(findingPage + 100)}
+										disabled={findingPage + 100 >= complete.findingCount}
+										onClick={() => requestFindings(findingPage + 100)}
 									>
 										Next
 									</button>
 								</div>
-								{allFindings.slice(findingPage, findingPage + 100).map((f) => (
+								{findingRows.map((f) => (
 									<article key={f.id} className="finding">
 										<strong>{f.message}</strong>
 										<input
@@ -660,6 +784,7 @@ export function App() {
 									step={storyStep}
 									setStep={setStoryStep}
 									initialPlaying={playOnOpen}
+									language={language}
 								/>
 							) : (
 								<>

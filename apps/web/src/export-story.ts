@@ -15,7 +15,7 @@ export function exportStory(
 	const name = `remora-${story.id}`;
 	if (format === "json") {
 		saveLocal(
-			name + ".json",
+			`${name}.json`,
 			new Blob(
 				[
 					JSON.stringify(
@@ -42,7 +42,7 @@ export function exportStory(
 			...story.limitations,
 		];
 		saveLocal(
-			name + ".txt",
+			`${name}.txt`,
 			new Blob([lines.join("\n")], { type: "text/plain" }),
 		);
 		return;
@@ -60,7 +60,7 @@ export function exportStory(
 			.replaceAll('"', "&quot;");
 	if (format === "svg") {
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 230"><rect width="1000" height="230" fill="#080808"/><g fill="#e8e4df" font-family="monospace" font-size="16"><text x="40" y="40">${escapeXml(left)}</text><text x="960" y="40" text-anchor="end">${escapeXml(right)}</text><text x="500" y="92" text-anchor="middle">${escapeXml(s.flags)}</text><text x="40" y="185">${escapeXml(s.message)}</text></g><path stroke="#ff6500" stroke-width="3" fill="none" d="${direction ? "M40 120H960 M945 110L960 120L945 130" : "M960 120H40 M55 110L40 120L55 130"}"/></svg>`;
-		saveLocal(name + ".svg", new Blob([svg], { type: "image/svg+xml" }));
+		saveLocal(`${name}.svg`, new Blob([svg], { type: "image/svg+xml" }));
 		return;
 	}
 	const canvas = document.createElement("canvas");
@@ -89,6 +89,6 @@ export function exportStory(
 	ctx.lineTo(direction ? 945 : 55, 130);
 	ctx.stroke();
 	canvas.toBlob((blob) => {
-		if (blob) saveLocal(name + ".png", blob);
+		if (blob) saveLocal(`${name}.png`, blob);
 	}, "image/png");
 }

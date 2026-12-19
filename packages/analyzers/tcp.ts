@@ -16,6 +16,7 @@ export interface Finding {
 	severity: "info" | "warning";
 	confidence: "high" | "medium";
 	message: string;
+	messageKey?: string;
 	evidence: Evidence[];
 	alternatives: string[];
 	limitations: string[];
@@ -28,6 +29,8 @@ export interface Step {
 	source: string;
 	destination: string;
 	message: string;
+	messageKey: string;
+	messageParams: Record<string, string | number>;
 	flags: string;
 	stateBefore: string;
 	stateAfter: string;
@@ -42,6 +45,8 @@ export interface Story {
 	findings: Finding[];
 	limitations: string[];
 	summary: string;
+	summaryKey: string;
+	summaryParams: Record<string, string | number>;
 	reassembly?: ReassembledDirection[];
 	rttSamples: { sentPacket: number; ackPacket: number; intervalNs: bigint }[];
 }
@@ -90,6 +95,8 @@ export function analyzeTcp(flow: Flow): Story {
 			"Sequence comparisons assume observed ranges are within half the TCP sequence space. New SYNs after established traffic begin a new inferred epoch.",
 		],
 		summary: "Handshake not fully observed",
+		summaryKey: "tcp.summary.partial",
+		summaryParams: {},
 	};
 	let syn: Observation | undefined,
 		synAck: Observation | undefined,
@@ -101,11 +108,15 @@ export function analyzeTcp(flow: Flow): Story {
 		{
 			base: number;
 			high: number;
+			highPacket?: Observation;
 			ranges: Map<string, Observation>;
 			ack?: number;
 			window?: number;
+			lastAckPacket?: Observation;
 			fin?: number;
 			finAck?: boolean;
+			finPacket?: Observation;
+			finAckPacket?: Observation;
 			pending: Map<number, Observation | null>;
 			lastAck?: number;
 		}
@@ -125,6 +136,7 @@ export function analyzeTcp(flow: Flow): Story {
 			severity: ruleId === "reset" ? "warning" : "info",
 			confidence: alternatives.length ? "medium" : "high",
 			message,
+			messageKey: `finding.${ruleId}`,
 			evidence: [...evidence(p, names), ...extra],
 			alternatives,
 			limitations: ["Based on captured headers only."],
@@ -136,6 +148,8 @@ export function analyzeTcp(flow: Flow): Story {
 			before = state;
 		let message = "TCP segment observed",
 			confidence: "high" | "medium" = "high";
+		let messageKey = "tcp.segment";
+		const messageParams: Record<string, string | number> = {};
 		const related: Evidence[] = [];
 		const synOnly = (t.flags & 0x17) === 2;
 		const synReply = (t.flags & 0x17) === 18;
@@ -145,15 +159,18 @@ export function analyzeTcp(flow: Flow): Story {
 		if (reset) {
 			state = "Reset observed";
 			message = "Reset flag observed";
+			messageKey = "tcp.reset";
 			finding(p, "reset", message, ["Flags"]);
 		} else if (synOnly) {
 			if (!syn) {
 				syn = p;
 				state = "SYN observed";
 				message = "Connection request observed";
+				messageKey = "tcp.syn";
 			} else {
 				handshakeAmbiguous = true;
 				message = "Repeated or competing SYN observed";
+				messageKey = "tcp.synRepeated";
 				confidence = "medium";
 			}
 		} else if (synReply) {
@@ -167,9 +184,11 @@ export function analyzeTcp(flow: Flow): Story {
 				synAck = p;
 				state = "SYN acknowledged";
 				message = "SYN-ACK acknowledges the observed SYN";
+				messageKey = "tcp.synAck";
 				related.push(...evidence(syn, ["Flags", "Sequence"]));
 			} else {
 				message = "SYN-ACK observed without a matching SYN";
+				messageKey = "tcp.synAckUnmatched";
 				confidence = "medium";
 			}
 		} else if (
@@ -190,21 +209,29 @@ export function analyzeTcp(flow: Flow): Story {
 			handshake = true;
 			state = "Handshake observed";
 			message = "ACK completes the observed handshake";
+			messageKey = "tcp.handshake";
 			story.summary = "Three-way handshake observed";
+			story.summaryKey = "tcp.summary.handshake";
 			related.push(
 				...evidence(syn, ["Flags", "Sequence"]),
 				...evidence(synAck, ["Flags", "Sequence", "Acknowledgment"]),
 			);
 		} else if (fin) {
 			message = "FIN requests closure in this direction";
+			messageKey = "tcp.fin";
 			state = "Closing observed";
 		} else if (t.declaredPayloadLength) {
 			message = `${t.payloadLength} captured of ${t.declaredPayloadLength} declared TCP payload bytes`;
+			messageKey = "tcp.payload";
+			messageParams.captured = t.payloadLength;
+			messageParams.declared = t.declaredPayloadLength;
 		} else if (ack) {
 			message = "Acknowledgment observed";
+			messageKey = "tcp.ack";
 		}
 		if (p.truncated) {
 			message += " (truncated capture)";
+			messageParams.truncated = 1;
 			confidence = "medium";
 		}
 		if (t.window === 0 && !reset)
@@ -233,17 +260,48 @@ export function analyzeTcp(flow: Flow): Story {
 					p,
 					"retransmission-candidate",
 					"Repeated sequence range observed",
-					["Sequence", "Flags"],
+					[
+						"Sequence",
+						"Flags",
+						"Total length",
+						"Payload length",
+						"Header length",
+						"Data offset",
+					],
 					["Retransmission", "Duplicate capture"],
-					evidence(prior, ["Sequence", "Flags"]),
+					evidence(prior, [
+						"Sequence",
+						"Flags",
+						"Total length",
+						"Payload length",
+						"Header length",
+						"Data offset",
+					]),
 				);
 			else if (start < direction.high)
 				finding(
 					p,
 					"out-of-order-candidate",
 					"Sequence range starts before a previously observed range ended",
-					["Sequence"],
+					[
+						"Sequence",
+						"Flags",
+						"Total length",
+						"Payload length",
+						"Header length",
+						"Data offset",
+					],
 					["Reordering", "Overlap", "Retransmission"],
+					direction.highPacket
+						? evidence(direction.highPacket, [
+								"Sequence",
+								"Flags",
+								"Total length",
+								"Payload length",
+								"Header length",
+								"Data offset",
+							])
+						: [],
 				);
 			direction.ranges.set(key, p);
 			const endSeq = nextSequence(t.sequence, length);
@@ -252,7 +310,10 @@ export function analyzeTcp(flow: Flow): Story {
 				direction.pending.clear();
 			} else if (!p.truncated && direction.pending.size < 1024)
 				direction.pending.set(endSeq, p);
-			direction.high = Math.max(direction.high, end);
+			if (end > direction.high) {
+				direction.high = end;
+				direction.highPacket = p;
+			}
 		}
 		if (
 			ack &&
@@ -261,6 +322,9 @@ export function analyzeTcp(flow: Flow): Story {
 			!reset &&
 			!fin &&
 			t.declaredPayloadLength === 0 &&
+			direction.lastAckPacket !== undefined &&
+			(direction.lastAckPacket.tcp.flags & 7) === 0 &&
+			direction.lastAckPacket.tcp.declaredPayloadLength === 0 &&
 			direction.ack === t.acknowledgment &&
 			direction.window === t.window
 		)
@@ -270,10 +334,18 @@ export function analyzeTcp(flow: Flow): Story {
 				"Repeated ACK number and window",
 				["Acknowledgment", "Window", "Flags"],
 				["Duplicate ACK", "Duplicate capture"],
+				direction.lastAckPacket
+					? evidence(direction.lastAckPacket, [
+							"Acknowledgment",
+							"Window",
+							"Flags",
+						])
+					: [],
 			);
 		if (ack) {
 			direction.ack = t.acknowledgment;
 			direction.window = t.window;
+			direction.lastAckPacket = p;
 			const other = seen.get(p.to);
 			if (
 				other &&
@@ -302,17 +374,31 @@ export function analyzeTcp(flow: Flow): Story {
 			if (
 				other?.fin !== undefined &&
 				relative(t.acknowledgment, other.fin) >= 0
-			)
+			) {
 				other.finAck = true;
+				other.finAckPacket = p;
+			}
 		}
-		if (fin)
+		if (fin) {
 			direction.fin = nextSequence(t.sequence, t.declaredPayloadLength + 1);
+			direction.finPacket = p;
+		}
 		if (
 			!reset &&
+			before !== "Both FINs acknowledged" &&
 			seen.size === 2 &&
 			Array.from(seen.values()).every((d) => d.finAck)
-		)
+		) {
 			state = "Both FINs acknowledged";
+			for (const d of seen.values()) {
+				if (d.finPacket && d.finPacket !== p)
+					related.push(...evidence(d.finPacket, ["Flags", "Sequence"]));
+				if (d.finAckPacket && d.finAckPacket !== p)
+					related.push(
+						...evidence(d.finAckPacket, ["Flags", "Acknowledgment"]),
+					);
+			}
+		}
 		story.steps.push({
 			id: `${flow.id}-${p.packetId}`,
 			timestampNs: p.timestampNs,
@@ -320,14 +406,20 @@ export function analyzeTcp(flow: Flow): Story {
 			source: p.from,
 			destination: p.to,
 			message,
+			messageKey,
+			messageParams,
 			flags: flags(t.flags),
 			stateBefore: before,
 			stateAfter: state,
 			confidence,
-			evidence: [
-				...evidence(p, ["Flags", "Sequence", "Acknowledgment", "Window"]),
-				...related,
-			],
+			evidence: Array.from(
+				new Map(
+					[
+						...evidence(p, ["Flags", "Sequence", "Acknowledgment", "Window"]),
+						...related,
+					].map((e) => [`${e.packetId}-${e.field}-${e.byteOffset}`, e]),
+				).values(),
+			),
 		});
 	}
 	if (syn && !handshake) {
@@ -354,6 +446,9 @@ export function analyzeTcp(flow: Flow): Story {
 		!synAck.truncated
 	) {
 		story.summary += `; observed SYN to SYN-ACK interval ${synAck.timestampNs - syn.timestampNs} ns`;
+		story.summaryParams.intervalNs = String(
+			synAck.timestampNs - syn.timestampNs,
+		);
 	}
 	if (flow.limited)
 		story.limitations.push(

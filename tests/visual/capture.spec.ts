@@ -66,6 +66,16 @@ test("capture to exact TCP flags bytes, partial result, clear", async ({
 	).toBeVisible();
 });
 test("50 MiB synthetic benchmark and cancellation", async ({ page }, info) => {
+	await page.addInitScript(() => {
+		const durations: number[] = [];
+		(
+			globalThis as typeof globalThis & { remoraLongTasks: number[] }
+		).remoraLongTasks = durations;
+		if (PerformanceObserver.supportedEntryTypes.includes("longtask"))
+			new PerformanceObserver((list) => {
+				for (const e of list.getEntries()) durations.push(e.duration);
+			}).observe({ entryTypes: ["longtask"] });
+	});
 	const frame = tcpFrame(16, false, 101, 201, new Uint8Array(1400));
 	const bytes = pcap(
 		Array.from(
@@ -80,9 +90,28 @@ test("50 MiB synthetic benchmark and cancellation", async ({ page }, info) => {
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(page.getByText("Canceled · Local only")).toBeVisible();
 	const start = Date.now();
+	await page.evaluate(() => {
+		(
+			globalThis as typeof globalThis & { remoraLongTasks: number[] }
+		).remoraLongTasks.length = 0;
+	});
 	await page.getByLabel("Capture file").setInputFiles(file);
 	await expect(page.getByText("Capture indexed · Local only")).toBeVisible({
 		timeout: 30000,
 	});
 	console.log("50 MiB upload-to-index milliseconds:", Date.now() - start);
+	const metrics = await page.evaluate(() => {
+		const tasks = (
+			globalThis as typeof globalThis & { remoraLongTasks: number[] }
+		).remoraLongTasks;
+		const heap = (
+			performance as Performance & { memory?: { usedJSHeapSize: number } }
+		).memory?.usedJSHeapSize;
+		return {
+			longTasks: tasks.length,
+			longestTaskMs: Math.max(0, ...tasks),
+			pageHeapBytes: heap ?? null,
+		};
+	});
+	console.log("Browser page metrics (worker heap excluded):", metrics);
 });
