@@ -3,7 +3,11 @@
 
 A local-first companion to Wireshark: open a capture, follow the conversation, understand the evidence. Students, teachers and technicians are the primary audience. The ocean is full of packets. Understand the current.
 
-## M0 local checks
+![REMORA’s orange wireframe remora and local capture picker](docs/screenshots/landing.png)
+
+[ASCII mode](docs/screenshots/ascii.png) · [TCP replay](docs/screenshots/replay.png) · [Laptop](docs/screenshots/replay-laptop.png) · [Mobile](docs/screenshots/replay-mobile.png)
+
+## Local checks
 Use Node from `.node-version` and pnpm from `package.json` via Corepack. Run at the repository root.
 
 ```sh

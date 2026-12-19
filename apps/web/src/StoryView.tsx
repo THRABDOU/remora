@@ -1,3 +1,16 @@
+import {
+	ArrowDownToLine,
+	Monitor,
+	Server,
+	Play,
+	Pause,
+	SkipBack,
+	SkipForward,
+	Flag,
+	ScanLine,
+	Network,
+} from "lucide-react";
+import { Organism } from "./Organism";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
 import { makeTimeline, positionAt } from "../../../packages/timeline";
@@ -8,12 +21,20 @@ import { translate } from "./localization";
 export function StoryView({
 	story,
 	inspect,
+	sync,
+	paused,
+	fish,
+	ascii,
 	step,
 	setStep,
 	initialPlaying,
 	language,
 }: {
 	story: Story;
+	sync: (id: number, evidence?: Evidence) => void;
+	paused: boolean;
+	fish: boolean;
+	ascii: boolean;
 	inspect: (id: number, evidence?: Evidence) => void;
 	step: number;
 	setStep: (step: number) => void;
@@ -38,7 +59,7 @@ export function StoryView({
 		setStep(n);
 		cursor.current = n;
 		const e = s.evidence.find((e) => e.field === "Flags");
-		if (e) inspect(e.packetId, e);
+		if (e) sync(e.packetId, e);
 	}
 	const seekRef = useRef(seek);
 	seekRef.current = seek;
@@ -81,176 +102,357 @@ export function StoryView({
 		setPlaying(false);
 		seek(n);
 	}
+	const start = Math.max(0, Math.min(step - 2, story.steps.length - 5));
+	const [transcriptPage, setTranscriptPage] = useState(0);
+	const origin = story.steps[0]?.timestampNs;
+	const marked = useMemo(
+		() =>
+			new Set(story.findings.flatMap((f) => f.evidence.map((e) => e.packetId))),
+		[story],
+	);
+	const client = useMemo(
+		() =>
+			story.summaryKey === "tcp.summary.handshake"
+				? story.steps.find((s) => s.messageKey === "tcp.syn")?.source
+				: undefined,
+		[story],
+	);
+	const divisor = Math.max(1, story.steps.length - 1);
+	const ticks = useMemo(
+		() =>
+			Array.from({ length: Math.min(81, divisor + 1) }, (_, i) =>
+				Math.round((i * divisor) / Math.min(80, divisor)),
+			),
+		[divisor],
+	);
+	// Coalesce nearby finding markers only in the overview strip. All remain navigable.
+	const markers = useMemo(() => {
+		const bins = new Map<number, number>();
+		story.steps.forEach((s, i) => {
+			if (marked.has(s.packetIds[0] ?? 0))
+				bins.set(Math.round((i * 320) / divisor), i);
+		});
+		return [...bins.values()];
+	}, [story, marked, divisor]);
+	const describe = (s: Story["steps"][number]) =>
+		language === "en"
+			? s.message
+			: t(s.messageKey, s.messageParams) +
+				(s.messageParams.truncated ? ` ${t("tcp.truncated")}` : "");
 	return (
 		<>
-			<h2>{t("TCP story")}</h2>
-			<p>
-				{language === "en"
-					? story.summary
-					: `${t(story.summaryKey)}${story.summaryParams.intervalNs !== undefined ? ` · ${t("tcp.summary.interval", story.summaryParams)}` : ""}`}
-			</p>
-			<details>
-				<summary>{t("Export story locally")}</summary>
+			<div className="story-head">
+				<h2>{t("TCP story")}</h2>
 				<p>
-					{t("Exports may contain sensitive addresses and packet evidence.")}
+					{language === "en"
+						? story.summary
+						: `${t(story.summaryKey)}${story.summaryParams.intervalNs !== undefined ? ` · ${t("tcp.summary.interval", story.summaryParams)}` : ""}`}
 				</p>
-				{(["json", "txt", "svg", "png"] as const).map((format) => (
-					<button
-						type="button"
-						key={format}
-						onClick={() => exportStory(story, format, step)}
-					>
-						Save {format.toUpperCase()}
-					</button>
-				))}
-			</details>
-			<div className="pagination">
-				<button
-					type="button"
-					disabled={step === 0}
-					onClick={() => manualSeek(step - 1)}
-				>
-					{t("Previous step")}
-				</button>
-				<span>
-					{step + 1} / {story.steps.length}
-				</span>
-				<button
-					type="button"
-					disabled={step + 1 >= story.steps.length}
-					onClick={() => manualSeek(step + 1)}
-				>
-					{t("Next step")}
-				</button>
-			</div>
-			<div className="pagination">
-				<button
-					type="button"
-					onClick={() => {
-						if (!playing && step === story.steps.length - 1) seek(0);
-						setPlaying(!playing);
-					}}
-				>
-					{t(playing ? "Pause" : "Play")}
-				</button>
-				<label>
-					{t("Speed")}{" "}
-					<select
-						value={speed}
-						onChange={(e) => setSpeed(Number(e.target.value))}
-					>
-						{[0.25, 0.5, 1, 2, 4].map((n) => (
-							<option key={n} value={n}>
-								{n}x
-							</option>
-						))}
-					</select>
-				</label>
-				<label>
-					<input
-						type="checkbox"
-						checked={loop}
-						onChange={(e) => setLoop(e.target.checked)}
-					/>{" "}
-					{t("Loop")}
-				</label>
-				<label>
-					<input
-						type="checkbox"
-						checked={compress}
-						onChange={(e) => setCompress(e.target.checked)}
-					/>{" "}
-					{t("Compress idle")}
-				</label>
-				<button
-					type="button"
-					disabled={!story.findings.length}
-					onClick={() => {
-						const packets = new Set(
-							story.findings.flatMap((f) => f.evidence.map((e) => e.packetId)),
-						);
-						const next = story.steps.findIndex(
-							(s, i) => i > step && packets.has(s.packetIds[0] ?? 0),
-						);
-						manualSeek(
-							next < 0
-								? story.steps.findIndex((s) => packets.has(s.packetIds[0] ?? 0))
-								: next,
-						);
-					}}
-				>
-					{t("Next finding")}
-				</button>
-			</div>
-			<input
-				aria-label="Story step"
-				type="range"
-				min={0}
-				max={Math.max(0, story.steps.length - 1)}
-				value={step}
-				onChange={(e) => manualSeek(Number(e.target.value))}
-			/>
-			{active && (
-				<div className="story-card">
-					<div className="actors">
-						<span>{story.actors[0]}</span>
-						<span>{story.actors[1]}</span>
-					</div>
-					<svg
-						viewBox="0 0 500 90"
-						role="img"
-						aria-label={`${active.source} to ${active.destination}: ${active.flags}`}
-					>
-						<title>Observed TCP packet direction</title>
-						<path
-							d="M20 0 V90 M480 0 V90"
-							stroke="var(--muted)"
-							strokeDasharray="4 5"
-						/>
-						<text
-							x="250"
-							y="30"
-							fill="var(--accent-bright)"
-							textAnchor="middle"
-						>
-							{active.flags}
-						</text>
-						<path
-							d={
-								active.source === story.actors[0]
-									? "M20 48H480 M467 40L480 48L467 56"
-									: "M480 48H20 M33 40L20 48L33 56"
-							}
-							stroke="var(--accent)"
-							strokeWidth="2"
-							fill="none"
-						/>
-					</svg>
-					<h3>
-						{language === "en"
-							? active.message
-							: `${t(active.messageKey, active.messageParams)}${active.messageParams.truncated ? ` ${t("tcp.truncated")}` : ""}`}
-					</h3>
+				<details className="export">
+					<summary>
+						<ArrowDownToLine />
+						{t("Export story locally")}
+					</summary>
 					<p>
-						{t(active.stateAfter)} · {active.confidence} confidence
+						{t("Exports may contain sensitive addresses and packet evidence.")}
 					</p>
-					<p className="technical">
-						Packet {active.packetIds.join(", ")} ·{" "}
-						{active.timestampNs === null
-							? "Untimed"
-							: `${active.timestampNs} ns`}
-					</p>
-					{active.evidence.map((e) => (
+					{(["json", "txt", "svg", "png"] as const).map((format) => (
 						<button
 							type="button"
-							key={`${e.packetId}-${e.field}`}
-							onClick={() => inspect(e.packetId, e)}
+							key={format}
+							onClick={() => exportStory(story, format, step)}
 						>
-							#{e.packetId} {e.field}
+							Save {format.toUpperCase()}
 						</button>
 					))}
-				</div>
+				</details>
+			</div>
+			{active && (
+				<>
+					<div className="sequence" dir="ltr">
+						<div className="actors">
+							{story.actors.map((actor, i) => {
+								return (
+									<div key={actor}>
+										{!client ? (
+											<Network />
+										) : client === actor ? (
+											<Monitor />
+										) : (
+											<Server />
+										)}
+										<span>
+											<b>
+												{!client
+													? `Endpoint ${i ? "B" : "A"}`
+													: client === actor
+														? "Client"
+														: "Server"}
+											</b>
+											{actor}
+										</span>
+									</div>
+								);
+							})}
+						</div>
+						<div className="lanes">
+							{story.steps.slice(start, start + 5).map((event, i) => {
+								const index = i + start,
+									id = event.packetIds[0] ?? 0;
+								const finding = marked.has(id);
+								const stamp =
+									event.timestampNs === null
+										? "Untimed"
+										: origin == null
+											? `${event.timestampNs} ns`
+											: (event.timestampNs >= origin ? "+" : "") +
+												(event.timestampNs - origin) +
+												" ns";
+								return (
+									<button
+										key={event.id}
+										type="button"
+										className={
+											index === step ? "now" : index < step ? "past" : "future"
+										}
+										aria-current={index === step ? "step" : undefined}
+										onClick={() => manualSeek(index)}
+									>
+										<span className="number">
+											#{id}
+											{finding && <Flag />}
+										</span>
+										<span
+											className={
+												event.source === story.actors[0]
+													? "link"
+													: "link reverse"
+											}
+										>
+											<b>{event.flags}</b>
+											<i />
+										</span>
+										<span className="stamp">{stamp}</span>
+										<span className="sr">
+											{" "}
+											{event.source} to {event.destination}
+											{finding ? ", finding" : ""}
+										</span>
+									</button>
+								);
+							})}
+						</div>
+					</div>
+					<div className="transport">
+						<div className="playback" dir="ltr">
+							<button
+								type="button"
+								aria-label={t("Previous step")}
+								title={t("Previous step")}
+								disabled={step === 0}
+								onClick={() => manualSeek(step - 1)}
+							>
+								<SkipBack />
+							</button>
+							<button
+								className="primary"
+								type="button"
+								aria-label={t(playing ? "Pause" : "Play")}
+								title={t(playing ? "Pause" : "Play")}
+								onClick={() => {
+									if (!playing && step === story.steps.length - 1) seek(0);
+									setPlaying(!playing);
+								}}
+							>
+								{playing ? <Pause /> : <Play />}
+							</button>
+
+							<button
+								type="button"
+								aria-label={t("Next step")}
+								title={t("Next step")}
+								disabled={step + 1 >= story.steps.length}
+								onClick={() => manualSeek(step + 1)}
+							>
+								<SkipForward />
+							</button>
+							<span className="step-count">
+								{step + 1} / {story.steps.length}
+							</span>
+							<label>
+								<span className="sr">{t("Speed")}</span>
+								<select
+									value={speed}
+									onChange={(e) => setSpeed(Number(e.target.value))}
+								>
+									{[0.25, 0.5, 1, 2, 4].map((n) => (
+										<option key={n} value={n}>
+											{n}x
+										</option>
+									))}
+								</select>
+							</label>
+							<label>
+								<input
+									type="checkbox"
+									checked={loop}
+									onChange={(e) => setLoop(e.target.checked)}
+								/>{" "}
+								{t("Loop")}
+							</label>
+							<label>
+								<input
+									type="checkbox"
+									checked={compress}
+									onChange={(e) => setCompress(e.target.checked)}
+								/>{" "}
+								{t("Compress idle")}
+							</label>
+							<button
+								type="button"
+								disabled={!story.findings.length}
+								onClick={() => {
+									const next = story.steps.findIndex(
+										(s, i) => i > step && marked.has(s.packetIds[0] ?? 0),
+									);
+									manualSeek(
+										next < 0
+											? story.steps.findIndex((s) =>
+													marked.has(s.packetIds[0] ?? 0),
+												)
+											: next,
+									);
+								}}
+							>
+								<Flag />
+								{t("Next finding")}
+							</button>
+						</div>
+						<div className="scrubber" dir="ltr">
+							<svg
+								aria-hidden="true"
+								preserveAspectRatio="none"
+								viewBox="0 0 1000 24"
+							>
+								<path d="M0 12H1000" stroke="#57534d" strokeWidth="2" />
+								<path
+									d={`M0 12H${(step * 1000) / divisor}`}
+									stroke="var(--accent)"
+									strokeWidth="2"
+								/>
+								{ticks.map((n) => (
+									<path
+										key={n}
+										d={`M${(n * 1000) / divisor} 8v8`}
+										stroke={n <= step ? "var(--accent)" : "#918980"}
+										strokeWidth="1.5"
+										vectorEffect="non-scaling-stroke"
+									/>
+								))}
+								{markers.map((n) => (
+									<path
+										key={n}
+										d={`M${(n * 1000) / divisor} 0v7`}
+										stroke="var(--accent-bright)"
+										strokeWidth="4"
+										vectorEffect="non-scaling-stroke"
+									/>
+								))}
+							</svg>
+							<input
+								dir="ltr"
+								aria-label="Story step"
+								aria-valuetext={
+									active
+										? `Packet ${active.packetIds[0]}, ${active.flags}`
+										: undefined
+								}
+								type="range"
+								min={0}
+								max={Math.max(0, story.steps.length - 1)}
+								value={step}
+								onChange={(e) => manualSeek(Number(e.target.value))}
+							/>{" "}
+						</div>
+					</div>
+					<div className="explain">
+						<div className="narration" aria-live="polite">
+							<span className="eyebrow">
+								<ScanLine /> Packet #{active.packetIds[0]}
+							</span>
+							<h3>{describe(active)}</h3>
+							<p>
+								{t(active.stateAfter)} · {active.confidence} confidence
+							</p>
+						</div>
+						{fish && (
+							<div
+								className="stream"
+								dir="ltr"
+								data-reverse={active.source === story.actors[0]}
+							>
+								<Organism ascii={ascii} paused={paused || !playing} />
+							</div>
+						)}
+						<div className="references">
+							{active.evidence.map((e) => (
+								<button
+									type="button"
+									key={`${e.packetId}-${e.field}`}
+									onClick={() => inspect(e.packetId, e)}
+								>
+									#{e.packetId} {e.field}
+								</button>
+							))}
+						</div>
+						<div className="technical">
+							Evidence {active.packetIds.map((id) => `#${id}`).join(", ")} ·{" "}
+							{active.timestampNs === null
+								? "Untimed"
+								: `${active.timestampNs} ns`}
+						</div>
+					</div>
+				</>
 			)}
+			<details className="transcript">
+				<summary>Story transcript · {story.steps.length} steps</summary>
+				<div className="pagination">
+					<button
+						type="button"
+						disabled={transcriptPage === 0}
+						onClick={() => setTranscriptPage(transcriptPage - 100)}
+					>
+						Previous
+					</button>
+					<span>
+						{transcriptPage + 1}–
+						{Math.min(story.steps.length, transcriptPage + 100)}
+					</span>
+					<button
+						type="button"
+						disabled={transcriptPage + 100 >= story.steps.length}
+						onClick={() => setTranscriptPage(transcriptPage + 100)}
+					>
+						Next
+					</button>
+				</div>
+				{story.steps.slice(transcriptPage, transcriptPage + 100).map((s, i) => (
+					<p key={s.id}>
+						<button
+							type="button"
+							aria-current={transcriptPage + i === step ? "step" : undefined}
+							onClick={() => manualSeek(transcriptPage + i)}
+						>
+							#{s.packetIds[0]}
+						</button>{" "}
+						<bdi dir="ltr">
+							{s.source} → {s.destination} · {s.flags} ·{" "}
+							{s.timestampNs === null ? "Untimed" : `${s.timestampNs} ns`}
+						</bdi>{" "}
+						{describe(s)}
+					</p>
+				))}
+			</details>
 			<h3>Findings ({story.findings.length})</h3>
 			{!story.findings.length && <p>No findings from the current TCP rules.</p>}
 			{story.findings.slice(0, 100).map((f) => (
@@ -276,7 +478,7 @@ export function StoryView({
 				</article>
 			))}
 			{story.findings.length > 100 && <p>Showing first 100 findings.</p>}
-			<h3>{t("Limitations")}</h3>
+
 			{story.rttSamples.length > 0 && (
 				<>
 					<h3>Matched acknowledgment intervals ({story.rttSamples.length})</h3>
@@ -333,6 +535,7 @@ export function StoryView({
 					)}
 				</section>
 			))}
+			<h3>{t("Limitations")}</h3>
 			<ul>
 				{story.limitations.map((l) => (
 					<li key={l}>{l}</li>

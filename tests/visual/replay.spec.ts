@@ -26,7 +26,7 @@ test("bundled sample, play, seek, bit evidence, responsive viewport and privacy"
 		"active",
 	);
 	await expect(
-		page.getByRole("button", { name: "Byte 47 bit 6", exact: true }),
+		page.getByRole("button", { name: "Byte 47 bit 6, value 1", exact: true }),
 	).toHaveClass("active");
 	for (const [width, height] of [
 		[1440, 900],

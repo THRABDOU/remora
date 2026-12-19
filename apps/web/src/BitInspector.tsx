@@ -19,21 +19,26 @@ export function BitInspector({
 					const offset = base + Math.floor(i / 8),
 						bit = i % 8,
 						b = bytes[offset],
-						absolute = offset * 8 + bit;
+						absolute = offset * 8 + bit,
+						value = b === undefined ? "–" : (b >> (7 - bit)) & 1;
 					return (
 						<button
 							type="button"
 							key={absolute}
+							data-offset={bit === 0 ? offset : undefined}
 							disabled={b === undefined}
 							className={
 								field && absolute >= firstBit && absolute < lastBit
 									? "active"
 									: ""
 							}
-							aria-label={`Byte ${offset} bit ${bit}`}
+							aria-label={`Byte ${offset} bit ${bit}, value ${value}`}
+							aria-pressed={
+								!!field && absolute >= firstBit && absolute < lastBit
+							}
 							onClick={() => onSelect(offset, bit)}
 						>
-							{b === undefined ? "–" : (b >> (7 - bit)) & 1}
+							{value}
 						</button>
 					);
 				})}

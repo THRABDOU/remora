@@ -3,6 +3,11 @@ import { labText, type Language } from "../../../packages/localization/lessons";
 import { storyText } from "../../../packages/localization/story";
 const nav = {
 	en: {
+		tagline: "Every packet tells a story",
+		sample: "Try synthetic TCP sample",
+		drop: "or drop a .pcap or .pcapng file here",
+		release: "Release to open this capture",
+		privacy: "Files stay on this device.",
 		Overview: "Overview",
 		Flows: "Flows",
 		Replay: "Replay",
@@ -17,6 +22,11 @@ const nav = {
 		language: "Language",
 	},
 	fr: {
+		tagline: "Chaque paquet raconte une histoire",
+		sample: "Essayer un exemple TCP synthétique",
+		drop: "ou déposez un fichier .pcap ou .pcapng ici",
+		release: "Relâchez pour ouvrir cette capture",
+		privacy: "Les fichiers restent sur cet appareil.",
 		Overview: "Vue d’ensemble",
 		Flows: "Flux",
 		Replay: "Relecture",
@@ -31,6 +41,11 @@ const nav = {
 		language: "Langue",
 	},
 	ar: {
+		tagline: "لكل حزمة قصة",
+		sample: "جرّب عينة TCP اصطناعية",
+		drop: "أو أسقط ملف ‎.pcap أو ‎.pcapng هنا",
+		release: "أفلت لفتح الملف",
+		privacy: "تبقى الملفات على هذا الجهاز.",
 		Overview: "نظرة عامة",
 		Flows: "التدفقات",
 		Replay: "إعادة العرض",

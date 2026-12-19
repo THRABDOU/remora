@@ -1,3 +1,22 @@
+import {
+	BookOpen,
+	FolderOpen,
+	File as FileIcon,
+	PanelRightOpen,
+	X,
+	Menu,
+	CircleAlert,
+	ShieldCheck,
+	ChevronRight,
+} from "lucide-react";
+import disc from "./disc.svg";
+import {
+	icons,
+	LanguagePicker,
+	MotionTools,
+	Overview,
+	Landing,
+} from "./Console";
 import { useEffect, useRef, useState } from "react";
 import {
 	PAGE_SIZE,
@@ -50,6 +69,17 @@ export function App() {
 	const findingToken = useRef(0);
 	const [edgePage, setEdgePage] = useState(0);
 	const [ascii, setAscii] = useState(false);
+	const [paused, setPaused] = useState(false);
+	const [drag, setDrag] = useState(false);
+	const [menu, setMenu] = useState(false);
+	const [compact, setCompact] = useState(
+		() => matchMedia("(max-width: 1000px)").matches,
+	);
+	const drawer = useRef<HTMLDialogElement>(null);
+	const content = useRef<HTMLElement>(null);
+	const openLessonDrawer = useRef(false);
+	const opener = useRef<HTMLElement | null>(null);
+	const evidenceButton = useRef<HTMLButtonElement>(null);
 	const [fish, setFish] = useState(true);
 	const [playOnOpen, setPlayOnOpen] = useState(false);
 	const [language, setLanguage] = useState<Language>("en");
@@ -66,6 +96,7 @@ export function App() {
 	const [rows, setRows] = useState<Row[]>([]),
 		[page, setPage] = useState(0),
 		[detail, setDetail] = useState<Detail>();
+	const [previewField, setPreviewField] = useState<Field>();
 	const [field, setField] = useState<Field>(),
 		[tab, setTab] = useState<
 			| "Overview"
@@ -93,6 +124,33 @@ export function App() {
 			initialLessonOpen.current(id, params.has("packet"));
 		}
 	}, []);
+	useEffect(() => {
+		const media = matchMedia("(max-width: 1000px)");
+		const sync = () => setCompact(media.matches);
+		media.addEventListener("change", sync);
+		return () => media.removeEventListener("change", sync);
+	}, []);
+	useEffect(() => {
+		setMenu(false);
+		content.current?.scrollTo(0, 0);
+		if (tab === "Packets" && openLessonDrawer.current) {
+			openLessonDrawer.current = false;
+			opener.current = evidenceButton.current;
+			drawer.current?.showModal();
+		}
+	}, [tab]);
+	function showEvidence() {
+		if (!drawer.current) return;
+		opener.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		drawer.current.showModal();
+	}
+	function inspect(id: number, evidence?: Evidence) {
+		select(id, evidence);
+		showEvidence();
+	}
 	function post(request: Request) {
 		worker.current?.postMessage(request);
 	}
@@ -118,6 +176,7 @@ export function App() {
 		});
 	}
 	function select(id: number, evidence?: Evidence) {
+		setPreviewField(undefined);
 		evidenceTarget.current = evidence;
 		setDetail(undefined);
 		setField(undefined);
@@ -137,6 +196,10 @@ export function App() {
 		post({ job: job.current, kind: "story", id, token: ++storyToken.current });
 	}
 	function clear(message = "Ready") {
+		setPreviewField(undefined);
+		setDrag(false);
+		openLessonDrawer.current = false;
+		setMenu(false);
 		lessonTarget.current = undefined;
 		++job.current;
 		worker.current?.terminate();
@@ -207,7 +270,10 @@ export function App() {
 				requestPage(0, "");
 				if (m.count)
 					select(focus && focus.packet <= m.count ? focus.packet : 1);
-				if (focus) setTab("Packets");
+				if (focus) {
+					openLessonDrawer.current = true;
+					setTab("Packets");
+				}
 			}
 			if (m.kind === "page" && m.token === pageToken.current) {
 				setRows(m.rows);
@@ -364,19 +430,258 @@ export function App() {
 	);
 	if (flowSort) visibleFlows.sort((a, b) => b.count - a.count);
 	const bytes = detail?.bytes.subarray(bytePage * 256, (bytePage + 1) * 256);
-	return (
-		<>
-			<header className="bar">
-				<h1>REMORA</h1>
-				<span className="muted">LOCAL ENGINE</span>
-				<span className="capture-name">{name}</span>
-				<button type="button" onClick={() => picker.current?.click()}>
-					{translate(language, "open")}
-				</button>
-				{name && (
-					<button type="button" onClick={() => clear()}>
-						{translate(language, "clear")}
+	const isHome = !name && tab !== "Lab";
+	const hasEvidence =
+		!!complete?.count && !["Lab", "Terminal", "Settings"].includes(tab);
+	const evidencePanel = (
+		<aside className="inspector">
+			<div className="evidence-title">
+				<h2>
+					<PanelRightOpen />
+					Packet evidence
+				</h2>
+				{detail && <b>#{detail.frame.id}</b>}
+				{compact && (
+					<button
+						type="button"
+						aria-label="Close evidence"
+						onClick={() => drawer.current?.close()}
+					>
+						<X />
 					</button>
+				)}
+			</div>
+			{detail && (
+				<>
+					<p className="technical metadata">
+						#{detail.frame.id} · {time(detail.frame.timestampNs)}
+						<br />
+						IF {detail.frame.interfaceId} · Offset {detail.frame.fileOffset} ·{" "}
+						{detail.frame.capturedLength}/{detail.frame.originalLength} B
+					</p>
+					{detail.frame.capturedLength < detail.frame.originalLength && (
+						<p role="status">Truncated frame</p>
+					)}
+					{detail.decoded.warnings.map((w) => (
+						<p key={w} className="warning">
+							{w}
+						</p>
+					))}
+					{detail.decoded.layers.map((l) => (
+						<details
+							key={`${detail.frame.id}-${l.name}-${l.fields[0]?.byteOffset}`}
+							open={
+								field
+									? l.fields.includes(field)
+									: l === detail.decoded.layers.at(-1)
+							}
+						>
+							<summary>
+								<ChevronRight />
+								{l.name}
+								<small>{l.fields.length} fields</small>
+							</summary>
+							{l.fields.map((f) => (
+								<button
+									type="button"
+									className={field === f ? "field active" : "field"}
+									key={`${f.name}-${f.byteOffset}`}
+									aria-pressed={field === f}
+									onPointerEnter={() => setPreviewField(f)}
+									onPointerLeave={() => setPreviewField(undefined)}
+									onFocus={() => setPreviewField(f)}
+									onBlur={() => setPreviewField(undefined)}
+									onClick={() => chooseField(f)}
+								>
+									<span>{f.name}</span>
+									<bdi dir="ltr">{f.value}</bdi>
+								</button>
+							))}
+						</details>
+					))}
+					{field && field.byteLength > 0 && (
+						<div className="field-readout" dir="ltr">
+							<b>{field.name}</b>
+							<span>
+								{field.byteLength === 1 ? "Byte" : "Bytes"} {field.byteOffset}
+								{field.byteLength > 1 &&
+									`–${field.byteOffset + field.byteLength - 1}`}
+							</span>
+							<code>
+								{Array.from(
+									detail.bytes.subarray(
+										field.byteOffset,
+										field.byteOffset + Math.min(field.byteLength, 6),
+									),
+									(b) => b.toString(16).padStart(2, "0"),
+								).join(" ")}
+								{field.byteLength > 6 ? "…" : ""}
+							</code>
+						</div>
+					)}
+					<BitInspector
+						bytes={detail.bytes}
+						field={field}
+						onSelect={(offset, bit) => {
+							const absolute = offset * 8 + bit;
+							const f = detail.decoded.layers
+								.flatMap((l) => l.fields)
+								.find((f) => {
+									const start = f.byteOffset * 8 + (f.bitOffset ?? 0);
+									return (
+										absolute >= start &&
+										absolute < start + (f.bitLength ?? f.byteLength * 8)
+									);
+								});
+							if (f) chooseField(f);
+						}}
+					/>
+					<h3>
+						Captured bytes <small>{detail.bytes.length} B</small>
+					</h3>
+					{detail.bytes.length > 256 && (
+						<div className="pagination">
+							<button
+								type="button"
+								disabled={!bytePage}
+								onClick={() => setBytePage(bytePage - 1)}
+							>
+								Previous
+							</button>
+							<span>Offset {bytePage * 256}</span>
+							<button
+								type="button"
+								disabled={(bytePage + 1) * 256 >= detail.bytes.length}
+								onClick={() => setBytePage(bytePage + 1)}
+							>
+								Next
+							</button>
+						</div>
+					)}
+					<div className="hex" dir="ltr">
+						{bytes &&
+							Array.from(bytes, (b, i) => {
+								const offset = bytePage * 256 + i,
+									selected =
+										field &&
+										offset >= field.byteOffset &&
+										offset < field.byteOffset + field.byteLength;
+								return (
+									<button
+										type="button"
+										key={offset}
+										data-offset={i % 8 === 0 ? offset : undefined}
+										data-preview={
+											!!previewField &&
+											offset >= previewField.byteOffset &&
+											offset < previewField.byteOffset + previewField.byteLength
+										}
+										className={selected ? "active" : ""}
+										aria-pressed={!!selected}
+										aria-label={`Byte ${offset}: ${b.toString(16).padStart(2, "0")}`}
+										onClick={() =>
+											setField(
+												detail.decoded.layers
+													.flatMap((l) => l.fields)
+													.find(
+														(f) =>
+															offset >= f.byteOffset &&
+															offset < f.byteOffset + f.byteLength,
+													),
+											)
+										}
+									>
+										{b.toString(16).padStart(2, "0")}
+									</button>
+								);
+							})}
+					</div>
+					<pre className="ascii">
+						{bytes &&
+							Array.from(bytes, (b) =>
+								b >= 32 && b <= 126 ? String.fromCharCode(b) : ".",
+							).join("")}
+					</pre>
+				</>
+			)}
+		</aside>
+	);
+	const languagePicker = (
+		<LanguagePicker language={language} set={setLanguage} />
+	);
+	const motionTools = (
+		<MotionTools
+			paused={paused}
+			ascii={ascii}
+			toggle={() => setAscii(!ascii)}
+			setPaused={() => setPaused(!paused)}
+		/>
+	);
+	return (
+		<div className="shell" data-paused={paused}>
+			<a href="#main" className="skip">
+				Skip to content
+			</a>
+			<header className="bar">
+				{!isHome && (
+					<button
+						type="button"
+						className="menu"
+						aria-label="Workspace menu"
+						aria-expanded={menu}
+						onClick={() => setMenu(!menu)}
+					>
+						<Menu />
+					</button>
+				)}
+				<div className="brand" dir="ltr">
+					<img src={disc} alt="" />
+					{isHome ? (
+						<span>Network Protocol Visualization Engine</span>
+					) : (
+						<h1>REMORA</h1>
+					)}
+				</div>
+				{isHome ? (
+					<>
+						<button
+							type="button"
+							className="lab-button"
+							onClick={() => setTab("Lab")}
+						>
+							<BookOpen />
+							{translate(language, "Lab")}
+						</button>
+						{languagePicker}
+					</>
+				) : (
+					<>
+						<span className="capture-name">
+							{name && <FileIcon />}
+							<bdi title={name}>{name}</bdi>
+						</span>
+						<button
+							type="button"
+							className="open"
+							aria-label={translate(language, "open")}
+							title={translate(language, "open")}
+							onClick={() => picker.current?.click()}
+						>
+							<FolderOpen />
+							<span>{translate(language, "open")}</span>
+						</button>
+						{name && (
+							<button
+								type="button"
+								aria-label={translate(language, "clear")}
+								title={translate(language, "clear")}
+								onClick={() => clear()}
+							>
+								<X />
+								<span>{translate(language, "clear")}</span>
+							</button>
+						)}
+					</>
 				)}
 			</header>
 			<input
@@ -391,37 +696,39 @@ export function App() {
 					event.target.value = "";
 				}}
 			/>
-			{!name && tab !== "Lab" ? (
+			{isHome ? (
 				<main
-					className="landing"
-					onDragOver={(e) => e.preventDefault()}
+					id="main"
+					tabIndex={-1}
+					className={drag ? "landing dragging" : "landing"}
+					onDragOver={(e) => {
+						e.preventDefault();
+						setDrag(true);
+					}}
+					onDragLeave={(e) => {
+						if (
+							!(
+								e.relatedTarget instanceof Node &&
+								e.currentTarget.contains(e.relatedTarget)
+							)
+						)
+							setDrag(false);
+					}}
 					onDrop={(e) => {
 						e.preventDefault();
+						setDrag(false);
 						const f = e.dataTransfer.files[0];
 						if (f) open(f);
 					}}
 				>
-					{fish &&
-						(ascii ? (
-							<pre
-								role="img"
-								aria-label="ASCII remora"
-							>{`     .||||||||.\n  <==/_________\\=======<\n       \\__/`}</pre>
-						) : (
-							<Organism />
-						))}
-					<h2>Every packet tells a story.</h2>
-					<p>Open or drop a local PCAP or PCAPNG capture.</p>
-					<button
-						type="button"
-						className="primary"
-						onClick={() => picker.current?.click()}
-					>
-						Choose capture
-					</button>
-					<button
-						type="button"
-						onClick={() =>
+					<Landing
+						language={language}
+						fish={fish}
+						ascii={ascii}
+						paused={paused}
+						drag={drag}
+						open={() => picker.current?.click()}
+						sample={() =>
 							open(
 								new File(
 									[new Uint8Array(pcap(handshake())).buffer],
@@ -429,80 +736,94 @@ export function App() {
 								),
 							)
 						}
-					>
-						Try synthetic TCP sample
-					</button>
-					<button type="button" onClick={() => setTab("Lab")}>
-						{translate(language, "Lab")}
-					</button>
-					<label>
-						{translate(language, "language")}{" "}
-						<select
-							value={language}
-							onChange={(e) => setLanguage(e.target.value as Language)}
-						>
-							<option value="en">English</option>
-							<option value="fr">Français</option>
-							<option value="ar">العربية</option>
-						</select>
-					</label>
-					<p className="muted">Files stay on this device.</p>
+					/>
 				</main>
 			) : (
-				<main className="workspace">
+				<main
+					className={hasEvidence ? "workspace evidence" : "workspace"}
+					data-tab={tab}
+					data-menu={menu}
+				>
 					<nav aria-label="Workspace">
-						{(
-							[
-								"Overview",
-								"Flows",
-								"Replay",
-								"Packets",
-								"Topology",
-								"Findings",
-								"Terminal",
-								"Settings",
-								"Lab",
-							] as const
-						)
+						{(Object.keys(icons) as Array<keyof typeof icons>)
 							.filter((t) => name || t === "Overview" || t === "Lab")
-							.map((t) => (
-								<button
-									type="button"
-									key={t}
-									aria-current={t === tab ? "page" : undefined}
-									onClick={() => {
-										setPlayOnOpen(false);
-										setTab(t);
-									}}
-								>
-									{translate(language, t)}
-								</button>
-							))}
+							.map((t) => {
+								const Icon = icons[t];
+								return (
+									<button
+										type="button"
+										key={t}
+										disabled={(error || loading) && t !== "Overview"}
+										aria-label={translate(language, t)}
+										title={translate(language, t)}
+										aria-current={t === tab ? "page" : undefined}
+										onClick={() => {
+											setPlayOnOpen(false);
+											if (
+												t === "Replay" &&
+												!story &&
+												complete?.flows.length === 1 &&
+												complete.flows[0]
+											)
+												openStory(complete.flows[0].id);
+											else setTab(t);
+											setMenu(false);
+										}}
+									>
+										<Icon />
+										<span>{translate(language, t)}</span>
+									</button>
+								);
+							})}
 					</nav>
-					<section className="content">
+					<section id="main" ref={content} tabIndex={-1} className="content">
+						{compact && hasEvidence && (
+							<button
+								ref={evidenceButton}
+								type="button"
+								className="evidence-open"
+								onClick={showEvidence}
+							>
+								<PanelRightOpen />
+								Evidence {detail && `#${detail.frame.id}`}
+							</button>
+						)}
 						{loading && (
-							<div role="status">
+							<div role="status" className="busy">
+								{fish && (
+									<div className="processing" data-indexing={progress < size}>
+										<FileIcon />
+										<Organism
+											ascii={ascii}
+											paused={paused}
+											progress={progress < size ? progress / size : undefined}
+										/>
+									</div>
+								)}
 								<h2>{status}</h2>
-								<progress value={progress} max={size || 1} />
+								<progress
+									aria-label="Indexing capture"
+									value={progress < size ? progress : undefined}
+									max={size || 1}
+								/>
 								<button type="button" onClick={() => clear("Canceled")}>
 									Cancel
 								</button>
 							</div>
 						)}
-						{error && <p role="alert">{status}</p>}
+						{error && (
+							<div className="error-state" role="alert">
+								<CircleAlert />
+								<h2>Capture error</h2>
+								<p>{status}</p>
+								<button type="button" onClick={() => clear()}>
+									Return to start
+								</button>
+							</div>
+						)}
 						{tab === "Lab" && (
 							<>
-								<label>
-									{translate(language, "language")}{" "}
-									<select
-										value={language}
-										onChange={(e) => setLanguage(e.target.value as Language)}
-									>
-										<option value="en">English</option>
-										<option value="fr">Français</option>
-										<option value="ar">العربية</option>
-									</select>
-								</label>
+								{languagePicker}
 								<LabView
 									language={language}
 									id={lesson}
@@ -515,35 +836,39 @@ export function App() {
 						{tab === "Settings" && (
 							<>
 								<h2>Settings</h2>
-								<label>
-									{translate(language, "language")}{" "}
-									<select
-										value={language}
-										onChange={(e) => setLanguage(e.target.value as Language)}
-									>
-										<option value="en">English</option>
-										<option value="fr">Français</option>
-										<option value="ar">العربية</option>
-									</select>
-								</label>
-								<br />
-								<label>
-									<input
-										type="checkbox"
-										checked={fish}
-										onChange={(e) => setFish(e.target.checked)}
-									/>{" "}
-									Show organism
-								</label>
-								<br />
-								<label>
-									<input
-										type="checkbox"
-										checked={ascii}
-										onChange={(e) => setAscii(e.target.checked)}
-									/>{" "}
-									ASCII organism
-								</label>
+								<div className="preferences">
+									<h3>Workspace</h3>
+									<div>
+										{translate(language, "language")}
+										{languagePicker}
+									</div>
+									<label>
+										Show organism
+										<input
+											type="checkbox"
+											checked={fish}
+											onChange={(e) => setFish(e.target.checked)}
+										/>
+									</label>
+									<label>
+										ASCII organism
+										<input
+											type="checkbox"
+											checked={ascii}
+											onChange={(e) => setAscii(e.target.checked)}
+										/>
+									</label>
+									<label>
+										Pause visual motion
+										<input
+											type="checkbox"
+											checked={paused}
+											onChange={() => setPaused(!paused)}
+										/>
+									</label>
+									{fish && <Organism ascii={ascii} paused={paused} />}
+								</div>
+								<h3>Local session</h3>
 								<p>Capture limit 100 MiB · Capture data held in memory only.</p>
 								<button
 									type="button"
@@ -581,29 +906,21 @@ export function App() {
 									</button>
 								</div>
 								{complete.edges.slice(edgePage, edgePage + 100).map((e) => (
-									<article className="flow-row" key={e.id}>
-										<div className="actors">
-											<span>{e.source}</span>
-											<span>{e.destination}</span>
+									<article className="edge" key={e.id}>
+										<div className="route" dir="ltr">
+											<bdi>{e.source}</bdi>
+											<span aria-label="to" role="img" />
+											<bdi>{e.destination}</bdi>
 										</div>
-										<svg
-											viewBox="0 0 500 28"
-											role="img"
-											aria-label={`${e.source} to ${e.destination}`}
-										>
-											<title>Observed communication direction</title>
-											<path
-												d="M12 14H488 M478 8L488 14L478 20"
-												stroke="var(--accent)"
-												strokeWidth="2"
-												fill="none"
-											/>
-										</svg>
 										<small>
-											{e.protocol} · {e.count} packets · Interface{" "}
+											{e.protocol} · {e.count}{" "}
+											{e.count === 1 ? "packet" : "packets"} · Interface{" "}
 											{e.interfaceId}
 										</small>
-										<button type="button" onClick={() => select(e.firstPacket)}>
+										<button
+											type="button"
+											onClick={() => inspect(e.firstPacket)}
+										>
 											Inspect first packet #{e.firstPacket}
 										</button>
 									</article>
@@ -632,7 +949,7 @@ export function App() {
 														<button
 															type="button"
 															key={`${e.packetId}-${e.field}-${e.byteOffset}`}
-															onClick={() => select(e.packetId, e)}
+															onClick={() => inspect(e.packetId, e)}
 														>
 															#{e.packetId} {e.field}
 														</button>
@@ -645,7 +962,10 @@ export function App() {
 									<p>Application observation budget reached.</p>
 								)}
 								{complete.findingCount === 0 && (
-									<p>No findings from current protocol rules.</p>
+									<p className="no-findings">
+										<ShieldCheck />
+										No findings from current protocol rules.
+									</p>
 								)}
 								{complete.findingLimit && (
 									<p>Finding budget reached. Analysis is partial.</p>
@@ -686,7 +1006,7 @@ export function App() {
 											<button
 												type="button"
 												key={`${e.packetId}-${e.field}-${e.byteOffset}`}
-												onClick={() => select(e.packetId, e)}
+												onClick={() => inspect(e.packetId, e)}
 											>
 												#{e.packetId} {e.field}
 											</button>
@@ -701,7 +1021,7 @@ export function App() {
 									<div className="flow-row" key={p.packetId}>
 										<button
 											type="button"
-											onClick={() => select(p.packetId, p.evidence[0])}
+											onClick={() => inspect(p.packetId, p.evidence[0])}
 										>
 											#{p.packetId} {p.summary}
 										</button>
@@ -751,7 +1071,10 @@ export function App() {
 									>
 										Previous
 									</button>
-									<span>{visibleFlows.length} flows</span>
+									<span>
+										{visibleFlows.length}{" "}
+										{visibleFlows.length === 1 ? "flow" : "flows"}
+									</span>
 									<button
 										type="button"
 										disabled={flowPage + 100 >= visibleFlows.length}
@@ -761,9 +1084,10 @@ export function App() {
 									</button>
 								</div>
 								{visibleFlows.slice(flowPage, flowPage + 100).map((f) => (
-									<div className="flow-row" key={f.id}>
+									<div className="flow-row conversation" key={f.id}>
 										<button type="button" onClick={() => openStory(f.id)}>
 											{f.endpoints.join(" ↔ ")}
+											<ChevronRight />
 										</button>
 										<small>
 											{f.count} packets · Interface {f.interfaceId} · Epoch{" "}
@@ -780,7 +1104,11 @@ export function App() {
 								<StoryView
 									key={flowId}
 									story={story}
-									inspect={select}
+									inspect={inspect}
+									sync={select}
+									fish={fish}
+									ascii={ascii}
+									paused={paused}
 									step={storyStep}
 									setStep={setStoryStep}
 									initialPlaying={playOnOpen}
@@ -796,52 +1124,20 @@ export function App() {
 								</>
 							))}
 						{complete && tab === "Overview" && (
-							<>
-								<h2>Capture overview</h2>
-								<div className="metrics">
-									<div>
-										<strong>{complete.count}</strong>Packets
-									</div>
-									<div>
-										<strong>{complete.index.interfaces.length}</strong>
-										Interfaces
-									</div>
-									<div>
-										<strong>{complete.warned}</strong>Packets with warnings
-									</div>
-								</div>
-								<dl>
-									<dt>Format</dt>
-									<dd>{complete.index.format}</dd>
-									<dt>First timestamp</dt>
-									<dd>{time(complete.first)}</dd>
-									<dt>Last timestamp</dt>
-									<dd>{time(complete.last)}</dd>
-									<dt>Indexed bytes</dt>
-									<dd>
-										{complete.index.stoppedAt} / {size}
-									</dd>
-								</dl>
-								<h3>Protocols</h3>
-								{Object.entries(complete.protocols).map(([p, c]) => (
-									<p key={p}>
-										{p} · {c}
-									</p>
-								))}
-								<h3>Capture warnings</h3>
-								{complete.index.warnings.length ? (
-									<ul>
-										{complete.index.warnings.map((w) => (
-											<li key={w}>{w}</li>
-										))}
-									</ul>
-								) : (
-									<p>No container warnings</p>
-								)}
-								<button type="button" onClick={() => setTab("Packets")}>
-									Inspect packets
-								</button>
-							</>
+							<Overview
+								data={complete}
+								size={size}
+								fish={fish}
+								ascii={ascii}
+								paused={paused}
+								time={time}
+								packets={() => setTab("Packets")}
+								replay={() => {
+									const first = complete.flows[0];
+									if (first && complete.flows.length === 1) openStory(first.id);
+									else setTab("Flows");
+								}}
+							/>
 						)}
 						{complete && tab === "Packets" && (
 							<>
@@ -889,6 +1185,7 @@ export function App() {
 										<thead>
 											<tr>
 												<th>No.</th>
+												<th>Δ from first</th>
 												<th>Source</th>
 												<th>Destination</th>
 												<th>Protocol</th>
@@ -912,12 +1209,18 @@ export function App() {
 																		(s) => s.packetIds[0] === r.frame.id,
 																	) ?? -1;
 																if (n >= 0) setStoryStep(n);
-																select(r.frame.id);
+																inspect(r.frame.id);
 															}}
 															aria-label={`Inspect packet ${r.frame.id}`}
 														>
 															{r.frame.id}
 														</button>
+													</td>
+													<td>
+														{r.frame.timestampNs === null ||
+														complete.first === null
+															? "—"
+															: `${r.frame.timestampNs - complete.first} ns`}
 													</td>
 													<td>{r.source || "—"}</td>
 													<td>{r.destination || "—"}</td>
@@ -934,121 +1237,56 @@ export function App() {
 							</>
 						)}
 					</section>
-					<aside className="inspector">
-						<h2>Packet evidence</h2>
-						{detail && (
-							<>
-								<p className="technical">
-									#{detail.frame.id} · {time(detail.frame.timestampNs)}
-									<br />
-									Interface {detail.frame.interfaceId}
-									<br />
-									File offset {detail.frame.fileOffset} ·{" "}
-									{detail.frame.capturedLength}/{detail.frame.originalLength}{" "}
-									bytes
-								</p>
-								{detail.frame.capturedLength < detail.frame.originalLength && (
-									<p role="status">Truncated frame</p>
-								)}
-								{detail.decoded.warnings.map((w) => (
-									<p key={w} className="warning">
-										{w}
-									</p>
-								))}
-								{detail.decoded.layers.map((l) => (
-									<details key={`${l.name}-${l.fields[0]?.byteOffset}`} open>
-										<summary>{l.name}</summary>
-										{l.fields.map((f) => (
-											<button
-												type="button"
-												className={field === f ? "field active" : "field"}
-												key={`${f.name}-${f.byteOffset}`}
-												onClick={() => chooseField(f)}
-											>
-												<span>{f.name}</span>
-												<span>{f.value}</span>
-											</button>
-										))}
-									</details>
-								))}
-								<BitInspector
-									bytes={detail.bytes}
-									field={field}
-									onSelect={(offset, bit) => {
-										const absolute = offset * 8 + bit;
-										const f = detail.decoded.layers
-											.flatMap((l) => l.fields)
-											.find((f) => {
-												const start = f.byteOffset * 8 + (f.bitOffset ?? 0);
-												return (
-													absolute >= start &&
-													absolute < start + (f.bitLength ?? f.byteLength * 8)
-												);
-											});
-										if (f) chooseField(f);
-									}}
-								/>
-								<h3>Captured bytes</h3>
-								<div className="pagination">
-									<button
-										type="button"
-										disabled={!bytePage}
-										onClick={() => setBytePage(bytePage - 1)}
-									>
-										Previous
-									</button>
-									<span>Offset {bytePage * 256}</span>
-									<button
-										type="button"
-										disabled={(bytePage + 1) * 256 >= detail.bytes.length}
-										onClick={() => setBytePage(bytePage + 1)}
-									>
-										Next
-									</button>
-								</div>
-								<div className="hex">
-									{bytes &&
-										Array.from(bytes, (b, i) => {
-											const offset = bytePage * 256 + i,
-												selected =
-													field &&
-													offset >= field.byteOffset &&
-													offset < field.byteOffset + field.byteLength;
-											return (
-												<button
-													type="button"
-													key={offset}
-													className={selected ? "active" : ""}
-													aria-label={`Byte ${offset}: ${b.toString(16).padStart(2, "0")}`}
-													onClick={() =>
-														setField(
-															detail.decoded.layers
-																.flatMap((l) => l.fields)
-																.find(
-																	(f) =>
-																		offset >= f.byteOffset &&
-																		offset < f.byteOffset + f.byteLength,
-																),
-														)
-													}
-												>
-													{b.toString(16).padStart(2, "0")}
-												</button>
-											);
-										})}
-								</div>
-								<pre className="ascii">
-									{bytes &&
-										Array.from(bytes, (b) =>
-											b >= 32 && b <= 126 ? String.fromCharCode(b) : ".",
-										).join("")}
-								</pre>
-							</>
-						)}
-					</aside>
+					{hasEvidence &&
+						(compact ? (
+							<dialog
+								aria-label="Packet evidence"
+								ref={drawer}
+								onClose={() => {
+									(opener.current?.isConnected
+										? opener.current
+										: evidenceButton.current
+									)?.focus();
+								}}
+							>
+								{evidencePanel}
+							</dialog>
+						) : (
+							evidencePanel
+						))}
 				</main>
 			)}
-			<footer role="status">{status} · Local only</footer>
-		</>
+			<footer>
+				<span
+					role="status"
+					className={error ? "fault" : complete?.index.partial ? "warning" : ""}
+				>
+					<ShieldCheck />
+					{status} · Local only
+				</span>
+				{complete && (
+					<span className="totals" dir="ltr">
+						{(complete.flowLimit ||
+							complete.findingLimit ||
+							complete.application.limited ||
+							complete.topologyLimit) && (
+							<span className="warning">Partial analysis</span>
+						)}
+						{complete.count} {complete.count === 1 ? "packet" : "packets"}
+						{" / "}
+						{complete.flows.length} TCP{" "}
+						{complete.flows.length === 1 ? "flow" : "flows"}
+						{" / "}
+						{complete.findingCount}{" "}
+						{complete.findingCount === 1 ? "finding" : "findings"}
+					</span>
+				)}
+				{fish &&
+					(isHome ||
+						loading ||
+						(complete && ["Overview", "Replay", "Settings"].includes(tab))) &&
+					motionTools}
+			</footer>
+		</div>
 	);
 }
