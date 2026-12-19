@@ -4,6 +4,9 @@ import {
 	type CaptureIndex,
 } from "../../../packages/capture";
 import { decode } from "../../../packages/protocols";
+import { FlowTracker, summarize } from "../../../packages/flows";
+import { analyzeTcp } from "../../../packages/analyzers/tcp";
+import { reassemble } from "../../../packages/reassembly";
 import {
 	PAGE_SIZE,
 	type Request,
@@ -14,6 +17,7 @@ import {
 let source: ByteSource | undefined;
 let index: CaptureIndex | undefined;
 let job = 0;
+let tracker = new FlowTracker();
 function send(message: Response, transfer: Transferable[] = []) {
 	self.postMessage(message, { transfer });
 }
@@ -40,6 +44,7 @@ async function handle(request: Request) {
 		job = request.job;
 		source = fileSource(request.file);
 		index = undefined;
+		tracker = new FlowTracker();
 		const current = job;
 		const input = source;
 		index = await indexCapture(input, async (bytes, packets) => {
@@ -56,6 +61,7 @@ async function handle(request: Request) {
 				frame.linkType,
 			);
 			protocols[d.protocol] = (protocols[d.protocol] ?? 0) + 1;
+			tracker.add(frame, d);
 			if (d.warnings.length || frame.capturedLength < frame.originalLength)
 				warned++;
 			if (frame.timestampNs !== null) {
@@ -76,6 +82,8 @@ async function handle(request: Request) {
 			first,
 			last,
 			warned,
+			flows: tracker.flows.map(summarize),
+			flowLimit: tracker.limited,
 		});
 	} else if (request.job === job && index && source) {
 		if (request.kind === "page") {
@@ -99,6 +107,26 @@ async function handle(request: Request) {
 				});
 			}
 			send({ job, kind: "page", token: request.token, rows });
+		} else if (request.kind === "story") {
+			const flow = tracker.flows.find((f) => f.id === request.id);
+			if (!flow) throw new Error("Unknown flow ID");
+			const story = analyzeTcp(flow);
+			const input = source,
+				frames = index.frames;
+			story.reassembly = await reassemble(flow, async (p) => {
+				const frame = frames[p.packetId - 1];
+				if (!frame) throw new Error("Missing payload frame");
+				return input.read(
+					frame.fileOffset + p.tcp.payloadOffset,
+					p.tcp.payloadLength,
+				);
+			});
+			send({
+				job,
+				kind: "story",
+				token: request.token,
+				story,
+			});
 		} else {
 			const frame = index.frames[request.id - 1];
 			if (!frame) throw new Error("Unknown packet ID");

@@ -1,5 +1,7 @@
 import type { CaptureIndex, Frame } from "../../../packages/capture";
 import type { Decoded } from "../../../packages/protocols";
+import type { Story } from "../../../packages/analyzers/tcp";
+import type { summarize } from "../../../packages/flows";
 
 export interface Row {
 	frame: Frame;
@@ -11,7 +13,8 @@ export interface Row {
 export type Request =
 	| { job: number; kind: "open"; file: File }
 	| { job: number; kind: "page"; start: number; token: number }
-	| { job: number; kind: "detail"; id: number; token: number };
+	| { job: number; kind: "detail"; id: number; token: number }
+	| { job: number; kind: "story"; id: string; token: number };
 export type Response =
 	| { job: number; kind: "progress"; bytes: number; packets: number }
 	| {
@@ -23,7 +26,10 @@ export type Response =
 			first: bigint | null;
 			last: bigint | null;
 			warned: number;
+			flows: ReturnType<typeof summarize>[];
+			flowLimit: boolean;
 	  }
+	| { job: number; kind: "story"; token: number; story: Story }
 	| { job: number; kind: "page"; token: number; rows: Row[] }
 	| {
 			job: number;

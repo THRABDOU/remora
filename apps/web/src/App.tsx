@@ -6,6 +6,8 @@ import {
 	type Row,
 } from "./capture-api";
 import type { Field } from "../../../packages/protocols";
+import type { Evidence, Story } from "../../../packages/analyzers/tcp";
+import { StoryView } from "./StoryView";
 import "./workspace.css";
 
 type Complete = Extract<Response, { kind: "complete" }>;
@@ -17,6 +19,11 @@ export function App() {
 		job = useRef(0),
 		pageToken = useRef(0),
 		detailToken = useRef(0);
+	const storyToken = useRef(0);
+	const evidenceTarget = useRef<Evidence | undefined>(undefined);
+	const [story, setStory] = useState<Story>();
+	const [flowId, setFlowId] = useState("");
+	const [flowPage, setFlowPage] = useState(0);
 	const picker = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(""),
 		[size, setSize] = useState(0);
@@ -28,7 +35,9 @@ export function App() {
 		[page, setPage] = useState(0),
 		[detail, setDetail] = useState<Detail>();
 	const [field, setField] = useState<Field>(),
-		[tab, setTab] = useState<"Overview" | "Packets">("Overview");
+		[tab, setTab] = useState<"Overview" | "Packets" | "Flows" | "Replay">(
+			"Overview",
+		);
 	const [bytePage, setBytePage] = useState(0);
 	const [error, setError] = useState(false);
 	useEffect(() => () => worker.current?.terminate(), []);
@@ -40,7 +49,8 @@ export function App() {
 		setRows([]);
 		post({ job: job.current, kind: "page", start, token: ++pageToken.current });
 	}
-	function select(id: number) {
+	function select(id: number, evidence?: Evidence) {
+		evidenceTarget.current = evidence;
 		setDetail(undefined);
 		setField(undefined);
 		setBytePage(0);
@@ -50,6 +60,12 @@ export function App() {
 			id,
 			token: ++detailToken.current,
 		});
+	}
+	function openStory(id: string) {
+		setFlowId(id);
+		setStory(undefined);
+		setTab("Replay");
+		post({ job: job.current, kind: "story", id, token: ++storyToken.current });
 	}
 	function clear(message = "Ready") {
 		++job.current;
@@ -67,6 +83,10 @@ export function App() {
 		setName("");
 		setSize(0);
 		setTab("Overview");
+		setStory(undefined);
+		setFlowId("");
+		setFlowPage(0);
+		evidenceTarget.current = undefined;
 	}
 	function open(file: File) {
 		clear();
@@ -106,7 +126,21 @@ export function App() {
 				if (m.count) select(1);
 			}
 			if (m.kind === "page" && m.token === pageToken.current) setRows(m.rows);
-			if (m.kind === "detail" && m.token === detailToken.current) setDetail(m);
+			if (m.kind === "story" && m.token === storyToken.current)
+				setStory(m.story);
+			if (m.kind === "detail" && m.token === detailToken.current) {
+				setDetail(m);
+				const target = evidenceTarget.current;
+				if (target) {
+					const match = m.decoded.layers
+						.flatMap((l) => l.fields)
+						.find(
+							(f) =>
+								f.name === target.field && f.byteOffset === target.byteOffset,
+						);
+					if (match) chooseField(match);
+				}
+			}
 			if (m.kind === "error") fail(m.message);
 		};
 		post({ job: current, kind: "open", file });
@@ -167,7 +201,7 @@ export function App() {
 			) : (
 				<main className="workspace">
 					<nav aria-label="Workspace">
-						{(["Overview", "Packets"] as const).map((t) => (
+						{(["Overview", "Flows", "Replay", "Packets"] as const).map((t) => (
 							<button
 								type="button"
 								key={t}
@@ -189,6 +223,59 @@ export function App() {
 							</div>
 						)}
 						{error && <p role="alert">{status}</p>}
+						{complete && tab === "Flows" && (
+							<>
+								<h2>TCP conversations</h2>
+								{complete.flowLimit && (
+									<p role="status">
+										Flow observation limit reached. Analysis is partial.
+									</p>
+								)}
+								{!complete.flows.length && <p>No decoded TCP conversations.</p>}
+								<div className="pagination">
+									<button
+										type="button"
+										disabled={!flowPage}
+										onClick={() => setFlowPage(flowPage - 100)}
+									>
+										Previous
+									</button>
+									<span>{complete.flows.length} flows</span>
+									<button
+										type="button"
+										disabled={flowPage + 100 >= complete.flows.length}
+										onClick={() => setFlowPage(flowPage + 100)}
+									>
+										Next
+									</button>
+								</div>
+								{complete.flows.slice(flowPage, flowPage + 100).map((f) => (
+									<div className="flow-row" key={f.id}>
+										<button type="button" onClick={() => openStory(f.id)}>
+											{f.endpoints.join(" ↔ ")}
+										</button>
+										<small>
+											{f.count} packets · Interface {f.interfaceId} · Epoch{" "}
+											{f.epoch}
+											{f.limited ? " · Partial" : ""}
+										</small>
+									</div>
+								))}
+							</>
+						)}
+						{complete &&
+							tab === "Replay" &&
+							(story ? (
+								<StoryView key={flowId} story={story} inspect={select} />
+							) : (
+								<>
+									<h2>TCP story</h2>
+									<button type="button" onClick={() => setTab("Flows")}>
+										Choose a conversation
+									</button>
+									{flowId && <p role="status">Analyzing flow…</p>}
+								</>
+							))}
 						{complete && tab === "Overview" && (
 							<>
 								<h2>Capture overview</h2>
@@ -325,14 +412,14 @@ export function App() {
 										{w}
 									</p>
 								))}
-							{detail.decoded.layers.map((l) => (
-								<details key={`${l.name}-${l.fields[0]?.byteOffset}`} open>
+								{detail.decoded.layers.map((l) => (
+									<details key={`${l.name}-${l.fields[0]?.byteOffset}`} open>
 										<summary>{l.name}</summary>
-									{l.fields.map((f) => (
+										{l.fields.map((f) => (
 											<button
 												type="button"
 												className={field === f ? "field active" : "field"}
-											key={`${f.name}-${f.byteOffset}`}
+												key={`${f.name}-${f.byteOffset}`}
 												onClick={() => chooseField(f)}
 											>
 												<span>{f.name}</span>

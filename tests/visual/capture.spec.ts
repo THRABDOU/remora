@@ -2,18 +2,51 @@ import { test, expect } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { pcap, handshake, tcpFrame } from "../fixtures/capture";
 
+test("capture to TCP story and underlying evidence", async ({ page }) => {
+	await page.goto("/");
+	await page.getByLabel("Capture file").setInputFiles({
+		name: "tcp.pcap",
+		mimeType: "application/octet-stream",
+		buffer: Buffer.from(pcap(handshake())),
+	});
+	await expect(page.getByText("Capture indexed · Local only")).toBeVisible();
+	await page.getByRole("button", { name: "Flows", exact: true }).click();
+	await page
+		.getByRole("button", {
+			name: "[192.0.2.1]:50000 ↔ [192.0.2.2]:80",
+			exact: true,
+		})
+		.click();
+	await expect(page.getByText(/Three-way handshake observed/)).toBeVisible();
+	await page.getByRole("button", { name: "Next step" }).click();
+	await expect(
+		page.getByRole("heading", {
+			name: "SYN-ACK acknowledges the observed SYN",
+		}),
+	).toBeVisible();
+	await expect(page.getByRole("button", { name: "Byte 47: 12" })).toHaveClass(
+		"active",
+	);
+	await page.getByRole("button", { name: "Next step" }).click();
+	await expect(
+		page.getByRole("heading", { name: "ACK completes the observed handshake" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Previous step" }).click();
+	await expect(page.getByRole("button", { name: "Byte 47: 12" })).toHaveClass(
+		"active",
+	);
+});
+
 test("capture to exact TCP flags bytes, partial result, clear", async ({
 	page,
 }) => {
 	await page.goto("/");
 	const capture = pcap(handshake());
-	await page
-		.getByLabel("Capture file")
-		.setInputFiles({
-			name: "lab.pcap",
-			mimeType: "application/octet-stream",
-			buffer: Buffer.from(capture),
-		});
+	await page.getByLabel("Capture file").setInputFiles({
+		name: "lab.pcap",
+		mimeType: "application/octet-stream",
+		buffer: Buffer.from(capture),
+	});
 	await expect(page.getByText("Capture indexed · Local only")).toBeVisible();
 	await page.getByRole("button", { name: "Inspect packets" }).click();
 	await page.getByRole("button", { name: "Inspect packet 2" }).click();
@@ -21,13 +54,11 @@ test("capture to exact TCP flags bytes, partial result, clear", async ({
 	await expect(page.getByRole("button", { name: "Byte 47: 12" })).toHaveClass(
 		"active",
 	);
-	await page
-		.getByLabel("Capture file")
-		.setInputFiles({
-			name: "truncated.pcap",
-			mimeType: "application/octet-stream",
-			buffer: Buffer.from(capture.subarray(0, capture.length - 1)),
-		});
+	await page.getByLabel("Capture file").setInputFiles({
+		name: "truncated.pcap",
+		mimeType: "application/octet-stream",
+		buffer: Buffer.from(capture.subarray(0, capture.length - 1)),
+	});
 	await expect(page.getByText("Partial capture · Local only")).toBeVisible();
 	await page.getByRole("button", { name: "Clear", exact: true }).click();
 	await expect(

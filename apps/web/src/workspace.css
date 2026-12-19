@@ -196,6 +196,38 @@ summary {
 	overflow-wrap: anywhere;
 	font: 12px var(--technical);
 }
+.flow-row,
+.finding,
+.story-card {
+	border: 1px solid var(--border);
+	padding: 12px;
+	margin-bottom: 8px;
+	overflow-wrap: anywhere;
+}
+.flow-row small {
+	display: block;
+	margin-top: 8px;
+	color: var(--muted);
+}
+.story-card button,
+.finding button {
+	margin: 3px;
+}
+.actors {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	font: 12px var(--technical);
+}
+.story-card svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+input[type="range"] {
+	width: 100%;
+	accent-color: var(--accent);
+}
 .warning {
 	color: var(--fault);
 	font-size: 13px;
