@@ -2,7 +2,7 @@ import { test, expect } from "vitest";
 import fc from "fast-check";
 import { indexCapture, memorySource } from "../../packages/capture";
 import { decode } from "../../packages/protocols";
-import { handshake, pcap, pcapng, tcpFrame } from "../fixtures/capture";
+import { handshake, pcap, pcapng, tcpFrame } from "../../samples/normal/synthetic";
 
 test.each([true, false])(
 	"pcap endian %s with both resolutions",

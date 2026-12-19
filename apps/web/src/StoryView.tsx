@@ -1,21 +1,76 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
+import { makeTimeline, positionAt } from "../../../packages/timeline";
 
 export function StoryView({
 	story,
 	inspect,
+	step,
+	setStep,
 }: {
 	story: Story;
 	inspect: (id: number, evidence?: Evidence) => void;
+	step: number;
+	setStep: (step: number) => void;
 }) {
-	const [step, setStep] = useState(0);
+	const [playing, setPlaying] = useState(false);
+	const [speed, setSpeed] = useState(1);
+	const [loop, setLoop] = useState(false);
+	const [compress, setCompress] = useState(true);
+	const starts = useMemo(
+		() => makeTimeline(story.steps, compress),
+		[story, compress],
+	);
+	const cursor = useRef(step);
 	const active = story.steps[step];
 	function seek(n: number) {
 		const s = story.steps[n];
 		if (!s) return;
 		setStep(n);
+		cursor.current = n;
 		const e = s.evidence.find((e) => e.field === "Flags");
 		if (e) inspect(e.packetId, e);
+	}
+	const seekRef = useRef(seek);
+	seekRef.current = seek;
+	useEffect(() => {
+		cursor.current = step;
+	}, [step]);
+	useEffect(() => {
+		if (!playing) return;
+		let frame = 0,
+			previous = performance.now(),
+			elapsed = starts[cursor.current] ?? 0;
+		const end = starts.at(-1) ?? 0;
+		function tick(now: number) {
+			elapsed += (now - previous) * speed;
+			previous = now;
+			if (elapsed >= end + 250) {
+				if (loop) {
+					elapsed = 0;
+				} else {
+					seekRef.current(starts.length - 1);
+					setPlaying(false);
+					return;
+				}
+			}
+			const next = positionAt(starts, elapsed);
+			if (next !== cursor.current) seekRef.current(next);
+			frame = requestAnimationFrame(tick);
+		}
+		const visibility = () => {
+			if (document.hidden) setPlaying(false);
+		};
+		document.addEventListener("visibilitychange", visibility);
+		frame = requestAnimationFrame(tick);
+		return () => {
+			cancelAnimationFrame(frame);
+			document.removeEventListener("visibilitychange", visibility);
+		};
+	}, [playing, speed, loop, starts]);
+	function manualSeek(n: number) {
+		setPlaying(false);
+		seek(n);
 	}
 	return (
 		<>
@@ -25,7 +80,7 @@ export function StoryView({
 				<button
 					type="button"
 					disabled={step === 0}
-					onClick={() => seek(step - 1)}
+					onClick={() => manualSeek(step - 1)}
 				>
 					Previous step
 				</button>
@@ -35,9 +90,68 @@ export function StoryView({
 				<button
 					type="button"
 					disabled={step + 1 >= story.steps.length}
-					onClick={() => seek(step + 1)}
+					onClick={() => manualSeek(step + 1)}
 				>
 					Next step
+				</button>
+			</div>
+			<div className="pagination">
+				<button
+					type="button"
+					onClick={() => {
+						if (!playing && step === story.steps.length - 1) seek(0);
+						setPlaying(!playing);
+					}}
+				>
+					{playing ? "Pause" : "Play"}
+				</button>
+				<label>
+					Speed{" "}
+					<select
+						value={speed}
+						onChange={(e) => setSpeed(Number(e.target.value))}
+					>
+						{[0.25, 0.5, 1, 2, 4].map((n) => (
+							<option key={n} value={n}>
+								{n}x
+							</option>
+						))}
+					</select>
+				</label>
+				<label>
+					<input
+						type="checkbox"
+						checked={loop}
+						onChange={(e) => setLoop(e.target.checked)}
+					/>{" "}
+					Loop
+				</label>
+				<label>
+					<input
+						type="checkbox"
+						checked={compress}
+						onChange={(e) => setCompress(e.target.checked)}
+					/>{" "}
+					Compress idle
+				</label>
+				<button
+					type="button"
+					disabled={!story.findings.length}
+					onClick={() => {
+						const packets = new Set(
+							story.findings.flatMap((f) => f.evidence.map((e) => e.packetId)),
+						);
+						const next = story.steps.findIndex(
+							(s, i) => i > step && packets.has(s.packetIds[0] ?? 0),
+						);
+						manualSeek(
+							next < 0
+								? story.steps.findIndex((s) => packets.has(s.packetIds[0] ?? 0))
+								: next,
+						);
+					}}
+				>
+					Next finding
 				</button>
 			</div>
 			<input
@@ -46,7 +160,7 @@ export function StoryView({
 				min={0}
 				max={Math.max(0, story.steps.length - 1)}
 				value={step}
-				onChange={(e) => seek(Number(e.target.value))}
+				onChange={(e) => manualSeek(Number(e.target.value))}
 			/>
 			{active && (
 				<div className="story-card">

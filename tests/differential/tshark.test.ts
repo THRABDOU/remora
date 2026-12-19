@@ -3,7 +3,7 @@ import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test, expect } from "vitest";
-import { pcap, pcapng, handshake } from "../fixtures/capture";
+import { pcap, pcapng, handshake } from "../../samples/normal/synthetic";
 import { indexCapture, memorySource } from "../../packages/capture";
 import { decode } from "../../packages/protocols";
 

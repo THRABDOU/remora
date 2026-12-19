@@ -228,6 +228,25 @@ input[type="range"] {
 	width: 100%;
 	accent-color: var(--accent);
 }
+.organism {
+	width: min(440px, 85vw);
+	height: auto;
+}
+.bit-word {
+	display: grid;
+	grid-template-columns: repeat(8, minmax(0, 1fr));
+	gap: 2px;
+}
+.bit-word button {
+	padding: 3px 0;
+	font: 12px var(--technical);
+}
+.pagination select {
+	background: var(--panel);
+	color: var(--text);
+	padding: 5px;
+	border: 1px solid var(--border);
+}
 .warning {
 	color: var(--fault);
 	font-size: 13px;

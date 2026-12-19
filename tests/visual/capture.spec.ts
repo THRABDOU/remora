@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { pcap, handshake, tcpFrame } from "../fixtures/capture";
+import { pcap, handshake, tcpFrame } from "../../samples/normal/synthetic";
 
 test("capture to TCP story and underlying evidence", async ({ page }) => {
 	await page.goto("/");

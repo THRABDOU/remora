@@ -8,6 +8,9 @@ import {
 import type { Field } from "../../../packages/protocols";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
 import { StoryView } from "./StoryView";
+import { Organism } from "./Organism";
+import { BitInspector } from "./BitInspector";
+import { pcap, handshake } from "../../../samples/normal/synthetic";
 import "./workspace.css";
 
 type Complete = Extract<Response, { kind: "complete" }>;
@@ -22,6 +25,7 @@ export function App() {
 	const storyToken = useRef(0);
 	const evidenceTarget = useRef<Evidence | undefined>(undefined);
 	const [story, setStory] = useState<Story>();
+	const [storyStep, setStoryStep] = useState(0);
 	const [flowId, setFlowId] = useState("");
 	const [flowPage, setFlowPage] = useState(0);
 	const picker = useRef<HTMLInputElement>(null);
@@ -64,6 +68,7 @@ export function App() {
 	function openStory(id: string) {
 		setFlowId(id);
 		setStory(undefined);
+		setStoryStep(0);
 		setTab("Replay");
 		post({ job: job.current, kind: "story", id, token: ++storyToken.current });
 	}
@@ -84,6 +89,7 @@ export function App() {
 		setSize(0);
 		setTab("Overview");
 		setStory(undefined);
+		setStoryStep(0);
 		setFlowId("");
 		setFlowPage(0);
 		evidenceTarget.current = undefined;
@@ -126,8 +132,11 @@ export function App() {
 				if (m.count) select(1);
 			}
 			if (m.kind === "page" && m.token === pageToken.current) setRows(m.rows);
-			if (m.kind === "story" && m.token === storyToken.current)
+			if (m.kind === "story" && m.token === storyToken.current) {
 				setStory(m.story);
+				const e = m.story.steps[0]?.evidence.find((e) => e.field === "Flags");
+				if (e) select(e.packetId, e);
+			}
 			if (m.kind === "detail" && m.token === detailToken.current) {
 				setDetail(m);
 				const target = evidenceTarget.current;
@@ -187,6 +196,7 @@ export function App() {
 						if (f) open(f);
 					}}
 				>
+					<Organism />
 					<h2>Every packet tells a story.</h2>
 					<p>Open or drop a local PCAP or PCAPNG capture.</p>
 					<button
@@ -195,6 +205,19 @@ export function App() {
 						onClick={() => picker.current?.click()}
 					>
 						Choose capture
+					</button>
+					<button
+						type="button"
+						onClick={() =>
+							open(
+								new File(
+									[new Uint8Array(pcap(handshake())).buffer],
+									"Synthetic TCP handshake.pcap",
+								),
+							)
+						}
+					>
+						Try synthetic TCP sample
 					</button>
 					<p className="muted">Files stay on this device.</p>
 				</main>
@@ -266,7 +289,13 @@ export function App() {
 						{complete &&
 							tab === "Replay" &&
 							(story ? (
-								<StoryView key={flowId} story={story} inspect={select} />
+								<StoryView
+									key={flowId}
+									story={story}
+									inspect={select}
+									step={storyStep}
+									setStep={setStoryStep}
+								/>
 							) : (
 								<>
 									<h2>TCP story</h2>
@@ -370,7 +399,14 @@ export function App() {
 													<td>
 														<button
 															type="button"
-															onClick={() => select(r.frame.id)}
+															onClick={() => {
+																const n =
+																	story?.steps.findIndex(
+																		(s) => s.packetIds[0] === r.frame.id,
+																	) ?? -1;
+																if (n >= 0) setStoryStep(n);
+																select(r.frame.id);
+															}}
 															aria-label={`Inspect packet ${r.frame.id}`}
 														>
 															{r.frame.id}
@@ -428,6 +464,23 @@ export function App() {
 										))}
 									</details>
 								))}
+								<BitInspector
+									bytes={detail.bytes}
+									field={field}
+									onSelect={(offset, bit) => {
+										const absolute = offset * 8 + bit;
+										const f = detail.decoded.layers
+											.flatMap((l) => l.fields)
+											.find((f) => {
+												const start = f.byteOffset * 8 + (f.bitOffset ?? 0);
+												return (
+													absolute >= start &&
+													absolute < start + (f.bitLength ?? f.byteLength * 8)
+												);
+											});
+										if (f) chooseField(f);
+									}}
+								/>
 								<h3>Captured bytes</h3>
 								<div className="pagination">
 									<button

@@ -4,7 +4,7 @@ import { decode } from "../../packages/protocols";
 import { FlowTracker } from "../../packages/flows";
 import { analyzeTcp } from "../../packages/analyzers/tcp";
 import { reassemble } from "../../packages/reassembly";
-import { pcap, handshake, tcpFrame } from "../fixtures/capture";
+import { pcap, handshake, tcpFrame } from "../../samples/normal/synthetic";
 async function flowSet(frames: Uint8Array[]) {
 	const bytes = pcap(frames);
 	const idx = await indexCapture(memorySource(bytes)),
