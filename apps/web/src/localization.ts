@@ -1,3 +1,4 @@
+import { workspaceText } from "../../../packages/localization/workspace";
 import i18next from "i18next";
 import { labText, type Language } from "../../../packages/localization/lessons";
 import { storyText } from "../../../packages/localization/story";
@@ -77,6 +78,7 @@ void i18next.init({
 		fr: {
 			translation: {
 				...nav.fr,
+				...workspaceText.fr,
 				...storyText.fr,
 				...Object.fromEntries(
 					Object.entries(labText.fr).map(([k, v]) => [`lab.${k}`, v]),
@@ -86,6 +88,7 @@ void i18next.init({
 		ar: {
 			translation: {
 				...nav.ar,
+				...workspaceText.ar,
 				...storyText.ar,
 				...Object.fromEntries(
 					Object.entries(labText.ar).map(([k, v]) => [`lab.${k}`, v]),

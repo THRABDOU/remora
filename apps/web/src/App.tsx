@@ -23,15 +23,17 @@ import {
 	type Request,
 	type Response,
 	type Row,
+	type StoryPreview,
 } from "./capture-api";
 import type { Field } from "../../../packages/protocols";
-import type { Evidence, Story, Finding } from "../../../packages/analyzers/tcp";
+import type { Evidence, Finding } from "../../../packages/analyzers/tcp";
+import { ProtocolReview } from "./ProtocolReview";
 import { StoryView } from "./StoryView";
 import { Organism } from "./Organism";
 import { BitInspector } from "./BitInspector";
 import { pcap, handshake } from "../../../samples/normal/synthetic";
 import { parseFilter } from "../../../packages/capture/filter";
-import { exportStory } from "./export-story";
+import { saveLocal } from "./export-story";
 import { Terminal } from "./Terminal";
 import { LabView } from "./LabView";
 import {
@@ -53,8 +55,15 @@ export function App() {
 		pageToken = useRef(0),
 		detailToken = useRef(0);
 	const storyToken = useRef(0);
+	const stepEvidenceToken = useRef(0);
+	const selectedPacket = useRef(0);
+	const [stepEvidence, setStepEvidence] = useState<{
+		id: string;
+		step: number;
+		evidence: Evidence[];
+	}>();
 	const evidenceTarget = useRef<Evidence | undefined>(undefined);
-	const [story, setStory] = useState<Story>();
+	const [story, setStory] = useState<StoryPreview>();
 	const [storyStep, setStoryStep] = useState(0);
 	const [flowId, setFlowId] = useState("");
 	const [flowPage, setFlowPage] = useState(0);
@@ -133,6 +142,7 @@ export function App() {
 	useEffect(() => {
 		setMenu(false);
 		content.current?.scrollTo(0, 0);
+		if (matchMedia("(max-width:740px)").matches) content.current?.focus();
 		if (tab === "Packets" && openLessonDrawer.current) {
 			openLessonDrawer.current = false;
 			opener.current = evidenceButton.current;
@@ -177,6 +187,7 @@ export function App() {
 	}
 	function select(id: number, evidence?: Evidence) {
 		setPreviewField(undefined);
+		selectedPacket.current = id;
 		evidenceTarget.current = evidence;
 		setDetail(undefined);
 		setField(undefined);
@@ -214,6 +225,8 @@ export function App() {
 		setProgress(0);
 		setPage(0);
 		setName("");
+		selectedPacket.current = 0;
+		setStepEvidence(undefined);
 		setSize(0);
 		setTab("Overview");
 		setStory(undefined);
@@ -283,9 +296,21 @@ export function App() {
 				setFindingRows(m.rows);
 			if (m.kind === "story" && m.token === storyToken.current) {
 				setStory(m.story);
-				const e = m.story.steps[0]?.evidence.find((e) => e.field === "Flags");
+				const next = Math.max(
+					0,
+					m.story.steps.findIndex(
+						(s) => s.packetIds[0] === selectedPacket.current,
+					),
+				);
+				setStoryStep(next);
+				const e = m.story.steps[next]?.evidence.find(
+					(e) => e.field === "Flags",
+				);
 				if (e) select(e.packetId, e);
 			}
+			if (m.kind === "step-evidence" && m.token === stepEvidenceToken.current)
+				setStepEvidence(m);
+			if (m.kind === "story-export") saveLocal(m.name, m.blob);
 			if (m.kind === "detail" && m.token === detailToken.current) {
 				setDetail(m);
 				const target = evidenceTarget.current;
@@ -419,11 +444,27 @@ export function App() {
 			return `Replay ${action} requested.`;
 		}
 		if (verb === "story" && action === "export" && story) {
-			exportStory(story, "json", storyStep);
+			post({
+				job: job.current,
+				kind: "story-export",
+				id: story.id,
+				format: "json",
+			});
 			return "Local JSON export requested; contains capture addresses/evidence.";
 		}
 		return "Unknown or unavailable command. Type help.";
 	}
+	useEffect(() => {
+		if (story && tab === "Replay") {
+			worker.current?.postMessage({
+				job: job.current,
+				kind: "step-evidence",
+				id: story.id,
+				step: storyStep,
+				token: ++stepEvidenceToken.current,
+			} satisfies Request);
+		}
+	}, [story, storyStep, tab]);
 	const allFindings = complete?.findings ?? [];
 	const visibleFlows = (complete?.flows ?? []).filter((f) =>
 		f.endpoints.join(" ").toLowerCase().includes(flowQuery.toLowerCase()),
@@ -438,7 +479,7 @@ export function App() {
 			<div className="evidence-title">
 				<h2>
 					<PanelRightOpen />
-					Packet evidence
+					{translate(language, "Packet evidence")}
 				</h2>
 				{detail && <b>#{detail.frame.id}</b>}
 				{compact && (
@@ -460,7 +501,7 @@ export function App() {
 						{detail.frame.capturedLength}/{detail.frame.originalLength} B
 					</p>
 					{detail.frame.capturedLength < detail.frame.originalLength && (
-						<p role="status">Truncated frame</p>
+						<p role="status">{translate(language, "Truncated frame")}</p>
 					)}
 					{detail.decoded.warnings.map((w) => (
 						<p key={w} className="warning">
@@ -546,7 +587,7 @@ export function App() {
 								disabled={!bytePage}
 								onClick={() => setBytePage(bytePage - 1)}
 							>
-								Previous
+								{translate(language, "Previous")}
 							</button>
 							<span>Offset {bytePage * 256}</span>
 							<button
@@ -554,7 +595,7 @@ export function App() {
 								disabled={(bytePage + 1) * 256 >= detail.bytes.length}
 								onClick={() => setBytePage(bytePage + 1)}
 							>
-								Next
+								{translate(language, "Next")}
 							</button>
 						</div>
 					)}
@@ -807,17 +848,17 @@ export function App() {
 									max={size || 1}
 								/>
 								<button type="button" onClick={() => clear("Canceled")}>
-									Cancel
+									{translate(language, "Cancel")}
 								</button>
 							</div>
 						)}
 						{error && (
 							<div className="error-state" role="alert">
 								<CircleAlert />
-								<h2>Capture error</h2>
+								<h2>{translate(language, "Capture error")}</h2>
 								<p>{status}</p>
 								<button type="button" onClick={() => clear()}>
-									Return to start
+									{translate(language, "Return to start")}
 								</button>
 							</div>
 						)}
@@ -835,9 +876,9 @@ export function App() {
 						{tab === "Terminal" && <Terminal run={execute} />}
 						{tab === "Settings" && (
 							<>
-								<h2>Settings</h2>
+								<h2>{translate(language, "Settings")}</h2>
 								<div className="preferences">
-									<h3>Workspace</h3>
+									<h3>{translate(language, "Workspace")}</h3>
 									<div>
 										{translate(language, "language")}
 										{languagePicker}
@@ -868,19 +909,19 @@ export function App() {
 									</label>
 									{fish && <Organism ascii={ascii} paused={paused} />}
 								</div>
-								<h3>Local session</h3>
+								<h3>{translate(language, "Local session")}</h3>
 								<p>Capture limit 100 MiB · Capture data held in memory only.</p>
 								<button
 									type="button"
 									onClick={() => clear("Local data cleared")}
 								>
-									Clear local data
+									{translate(language, "Clear local data")}
 								</button>
 							</>
 						)}
 						{complete && tab === "Topology" && (
 							<>
-								<h2>Observed communication</h2>
+								<h2>{translate(language, "Observed communication")}</h2>
 								<p>
 									Directed endpoint pairs from captured frames. No physical
 									links inferred.
@@ -894,7 +935,7 @@ export function App() {
 										disabled={!edgePage}
 										onClick={() => setEdgePage(edgePage - 100)}
 									>
-										Previous
+										{translate(language, "Previous")}
 									</button>
 									<span>{complete.edges.length} observed edges</span>
 									<button
@@ -902,7 +943,7 @@ export function App() {
 										disabled={edgePage + 100 >= complete.edges.length}
 										onClick={() => setEdgePage(edgePage + 100)}
 									>
-										Next
+										{translate(language, "Next")}
 									</button>
 								</div>
 								{complete.edges.slice(edgePage, edgePage + 100).map((e) => (
@@ -929,10 +970,21 @@ export function App() {
 						)}
 						{complete && tab === "Findings" && (
 							<>
-								<h2>Protocol findings</h2>
+								<h2>{translate(language, "Protocol findings")}</h2>
+								{complete.application.packets.length > 0 && (
+									<details>
+										<summary>
+											{translate(language, "Replay protocol observations")}
+										</summary>
+										<ProtocolReview
+											packets={complete.application.packets}
+											inspect={inspect}
+										/>
+									</details>
+								)}
 								{complete.application.correlations.length > 0 && (
 									<>
-										<h3>Observed associations</h3>
+										<h3>{translate(language, "Observed associations")}</h3>
 										{complete.application.correlations
 											.slice(0, 100)
 											.map((c) => (
@@ -976,7 +1028,7 @@ export function App() {
 										disabled={!findingPage}
 										onClick={() => requestFindings(findingPage - 100)}
 									>
-										Previous
+										{translate(language, "Previous")}
 									</button>
 									<span>{complete.findingCount} findings</span>
 									<button
@@ -984,7 +1036,7 @@ export function App() {
 										disabled={findingPage + 100 >= complete.findingCount}
 										onClick={() => requestFindings(findingPage + 100)}
 									>
-										Next
+										{translate(language, "Next")}
 									</button>
 								</div>
 								{findingRows.map((f) => (
@@ -1037,7 +1089,7 @@ export function App() {
 						)}
 						{complete && tab === "Flows" && (
 							<>
-								<h2>TCP conversations</h2>
+								<h2>{translate(language, "TCP conversations")}</h2>
 								<label>
 									Filter endpoints{" "}
 									<input
@@ -1062,14 +1114,16 @@ export function App() {
 										Flow observation limit reached. Analysis is partial.
 									</p>
 								)}
-								{!complete.flows.length && <p>No decoded TCP conversations.</p>}
+								{!complete.flows.length && (
+									<p>{translate(language, "No decoded TCP conversations.")}</p>
+								)}
 								<div className="pagination">
 									<button
 										type="button"
 										disabled={!flowPage}
 										onClick={() => setFlowPage(flowPage - 100)}
 									>
-										Previous
+										{translate(language, "Previous")}
 									</button>
 									<span>
 										{visibleFlows.length}{" "}
@@ -1080,7 +1134,7 @@ export function App() {
 										disabled={flowPage + 100 >= visibleFlows.length}
 										onClick={() => setFlowPage(flowPage + 100)}
 									>
-										Next
+										{translate(language, "Next")}
 									</button>
 								</div>
 								{visibleFlows.slice(flowPage, flowPage + 100).map((f) => (
@@ -1091,7 +1145,16 @@ export function App() {
 										</button>
 										<small>
 											{f.count} packets · Interface {f.interfaceId} · Epoch{" "}
-											{f.epoch}
+											{f.epoch} ·{" "}
+											{f.durationNs === null
+												? "Duration unknown"
+												: `${f.durationNs} ns`}{" "}
+											·{" "}
+											{f.closed
+												? "Reset observed"
+												: f.started
+													? "Traffic observed"
+													: "Opening observed"}
 											{f.limited ? " · Partial" : ""}
 										</small>
 									</div>
@@ -1104,6 +1167,20 @@ export function App() {
 								<StoryView
 									key={flowId}
 									story={story}
+									activeEvidence={
+										stepEvidence?.id === story.id &&
+										stepEvidence.step === storyStep
+											? stepEvidence.evidence
+											: undefined
+									}
+									exportText={(format) =>
+										post({
+											job: job.current,
+											kind: "story-export",
+											id: story.id,
+											format,
+										})
+									}
 									inspect={inspect}
 									sync={select}
 									fish={fish}
@@ -1118,7 +1195,7 @@ export function App() {
 								<>
 									<h2>TCP story</h2>
 									<button type="button" onClick={() => setTab("Flows")}>
-										Choose a conversation
+										{translate(language, "Choose a conversation")}
 									</button>
 									{flowId && <p role="status">Analyzing flow…</p>}
 								</>
@@ -1126,6 +1203,7 @@ export function App() {
 						{complete && tab === "Overview" && (
 							<Overview
 								data={complete}
+								language={language}
 								size={size}
 								fish={fish}
 								ascii={ascii}
@@ -1141,7 +1219,7 @@ export function App() {
 						)}
 						{complete && tab === "Packets" && (
 							<>
-								<h2>Packets</h2>
+								<h2>{translate(language, "Packets")}</h2>
 								<form
 									onSubmit={(e) => {
 										e.preventDefault();
@@ -1156,7 +1234,7 @@ export function App() {
 											placeholder="tcp or frame.number == 2"
 										/>
 									</label>
-									<button type="submit">Apply</button>
+									<button type="submit">{translate(language, "Apply")}</button>
 								</form>
 								{filterError && <p role="alert">{filterError}</p>}
 								<div className="pagination">
@@ -1165,7 +1243,7 @@ export function App() {
 										disabled={!page}
 										onClick={() => requestPage(Math.max(0, page - PAGE_SIZE))}
 									>
-										Previous page
+										{translate(language, "Previous page")}
 									</button>
 									<span>
 										{filteredTotal ? page + 1 : 0}–
@@ -1177,19 +1255,19 @@ export function App() {
 										disabled={page + PAGE_SIZE >= filteredTotal}
 										onClick={() => requestPage(page + PAGE_SIZE)}
 									>
-										Next page
+										{translate(language, "Next page")}
 									</button>
 								</div>
 								<div className="table-scroll">
 									<table>
 										<thead>
 											<tr>
-												<th>No.</th>
+												<th>{translate(language, "No.")}</th>
 												<th>Δ from first</th>
-												<th>Source</th>
-												<th>Destination</th>
-												<th>Protocol</th>
-												<th>Bytes</th>
+												<th>{translate(language, "Source")}</th>
+												<th>{translate(language, "Destination")}</th>
+												<th>{translate(language, "Protocol")}</th>
+												<th>{translate(language, "Bytes")}</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -1270,7 +1348,9 @@ export function App() {
 							complete.findingLimit ||
 							complete.application.limited ||
 							complete.topologyLimit) && (
-							<span className="warning">Partial analysis</span>
+							<span className="warning">
+								{translate(language, "Partial analysis")}
+							</span>
 						)}
 						{complete.count} {complete.count === 1 ? "packet" : "packets"}
 						{" / "}

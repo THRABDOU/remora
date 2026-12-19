@@ -5,7 +5,11 @@ import {
 } from "../../../packages/capture";
 import { decode } from "../../../packages/protocols";
 import { FlowTracker, summarize } from "../../../packages/flows";
-import { analyzeTcp, type Finding } from "../../../packages/analyzers/tcp";
+import {
+	analyzeTcp,
+	type Finding,
+	type Story,
+} from "../../../packages/analyzers/tcp";
 import { TopologyTracker } from "../../../packages/visualization/topology";
 import { parseFilter } from "../../../packages/capture/filter";
 import { ProtocolTracker } from "../../../packages/analyzers/protocols";
@@ -23,6 +27,7 @@ let job = 0;
 let tracker = new FlowTracker();
 let layers: string[][] = [];
 let findings: Finding[] = [];
+let selectedStory: Story | undefined;
 function send(message: Response, transfer: Transferable[] = []) {
 	self.postMessage(message, { transfer });
 }
@@ -52,6 +57,8 @@ async function handle(request: Request) {
 		tracker = new FlowTracker();
 		layers = [];
 		findings = [];
+		selectedStory = undefined;
+		let decoderLimited = false;
 		const application = new ProtocolTracker();
 		const topology = new TopologyTracker();
 		const current = job;
@@ -70,8 +77,10 @@ async function handle(request: Request) {
 				frame.linkType,
 			);
 			protocols[d.protocol] = (protocols[d.protocol] ?? 0) + 1;
-			tracker.add(frame, d);
-			application.add(frame, d);
+			if (d.warnings.some((w) => w.includes("budget reached")))
+				decoderLimited = true;
+			const flow = tracker.add(frame, d);
+			application.add(frame, d, flow);
 			topology.add(frame, d);
 			layers.push(d.layers.map((l) => l.name));
 			if (d.warnings.length || frame.capturedLength < frame.originalLength)
@@ -110,7 +119,10 @@ async function handle(request: Request) {
 			warned,
 			flows: tracker.flows.map(summarize),
 			flowLimit: tracker.limited,
-			application: applicationMetadata,
+			application: {
+				...applicationMetadata,
+				limited: applicationMetadata.limited || decoderLimited,
+			},
 			findings: findings.slice(0, 100),
 			findingCount: findings.length,
 			findingLimit,
@@ -170,11 +182,67 @@ async function handle(request: Request) {
 					p.tcp.payloadLength,
 				);
 			});
+			selectedStory = story;
 			send({
 				job,
 				kind: "story",
 				token: request.token,
-				story,
+				story: {
+					...story,
+					steps: story.steps.map((s) => ({
+						...s,
+						evidence: s.evidence.filter((e) => e.field === "Flags").slice(0, 1),
+					})),
+					findingCount: story.findings.length,
+					findingPackets: [
+						...new Set(
+							story.findings.flatMap((f) => f.evidence.map((e) => e.packetId)),
+						),
+					],
+					findings: story.findings.slice(0, 100),
+					rttCount: story.rttSamples.length,
+					rttSamples: story.rttSamples.slice(0, 50),
+				},
+			});
+		} else if (request.kind === "step-evidence") {
+			if (selectedStory?.id !== request.id) return;
+			const step = selectedStory.steps[request.step];
+			if (!step) return;
+			send({
+				job,
+				kind: "step-evidence",
+				token: request.token,
+				id: request.id,
+				step: request.step,
+				evidence: step.evidence,
+			});
+		} else if (request.kind === "story-export") {
+			if (selectedStory?.id !== request.id) return;
+			const story = selectedStory;
+			const data =
+				request.format === "json"
+					? JSON.stringify({ schemaVersion: 1, story }, (_, v) =>
+							typeof v === "bigint" ? String(v) : v,
+						)
+					: [
+							story.summary,
+							...story.steps.map(
+								(s) =>
+									`#${s.packetIds.join(",")} ${s.timestampNs ?? "untimed"} ${s.source} -> ${s.destination}: ${s.message} [${s.confidence}]`,
+							),
+							...story.findings.map(
+								(f) =>
+									`${f.severity} / ${f.confidence}: ${f.message} (${f.filter})`,
+							),
+							...story.limitations,
+						].join("\n");
+			send({
+				job,
+				kind: "story-export",
+				name: `remora-${story.id}.${request.format}`,
+				blob: new Blob([data], {
+					type: request.format === "json" ? "application/json" : "text/plain",
+				}),
 			});
 		} else {
 			const frame = index.frames[request.id - 1];
@@ -197,10 +265,16 @@ async function handle(request: Request) {
 	}
 }
 let queue = Promise.resolve();
+const latest = new Map<string, number>();
 self.onmessage = (event: MessageEvent<Request>) => {
 	const request = event.data;
+	if ("token" in request) latest.set(request.kind, request.token);
 	queue = queue
-		.then(() => handle(request))
+		.then(() => {
+			if ("token" in request && latest.get(request.kind) !== request.token)
+				return;
+			return handle(request);
+		})
 		.catch((error) => {
 			send({
 				job: request.job,

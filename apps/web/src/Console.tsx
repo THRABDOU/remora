@@ -190,6 +190,7 @@ export function Landing({
 type Complete = Extract<import("./capture-api").Response, { kind: "complete" }>;
 export function Overview({
 	data,
+	language,
 	size,
 	fish,
 	ascii,
@@ -199,6 +200,7 @@ export function Overview({
 	time,
 }: {
 	data: Complete;
+	language: Language;
 	size: number;
 	fish: boolean;
 	ascii: boolean;
@@ -210,7 +212,7 @@ export function Overview({
 	return (
 		<>
 			<div className="overview-intro">
-				<h2>Capture overview</h2>
+				<h2>{translate(language, "Capture overview")}</h2>
 				<div className="metrics">
 					{[
 						[data.count, data.count === 1 ? "Packet" : "Packets"],
@@ -262,14 +264,14 @@ export function Overview({
 					</button>
 				)}
 				<button type="button" onClick={packets}>
-					Inspect packets
+					{translate(language, "Inspect packets")}
 					<ChevronRight />
 				</button>
 			</div>
 			<section className="panel">
 				<h3>
 					<Workflow />
-					Protocol distribution
+					{translate(language, "Protocol distribution")}
 				</h3>
 				{Object.entries(data.protocols).map(([p, c]) => (
 					<div className="meter" key={p}>
@@ -278,25 +280,25 @@ export function Overview({
 						<span>{c}</span>
 					</div>
 				))}
-				{!data.count && <p>No packets indexed.</p>}
+				{!data.count && <p>{translate(language, "No packets indexed.")}</p>}
 			</section>
 			<section className="panel">
 				<h3>
 					<FileChartColumn />
-					Capture details
+					{translate(language, "Capture details")}
 				</h3>
 				<dl>
-					<dt>Format</dt>
+					<dt>{translate(language, "Format")}</dt>
 					<dd>{data.index.format}</dd>
-					<dt>Indexed bytes</dt>
+					<dt>{translate(language, "Indexed bytes")}</dt>
 					<dd>
 						{data.index.stoppedAt} / {size}
 					</dd>
-					<dt>First timestamp</dt>
+					<dt>{translate(language, "First timestamp")}</dt>
 					<dd>{time(data.first)}</dd>
-					<dt>Last timestamp</dt>
+					<dt>{translate(language, "Last timestamp")}</dt>
 					<dd>{time(data.last)}</dd>
-					<dt>Packets with warnings</dt>
+					<dt>{translate(language, "Packets with warnings")}</dt>
 					<dd>{data.warned}</dd>
 				</dl>
 			</section>
@@ -312,7 +314,7 @@ export function Overview({
 						))}
 					</ul>
 				) : (
-					<p>No container warnings</p>
+					<p>{translate(language, "No container warnings")}</p>
 				)}
 			</section>
 		</>

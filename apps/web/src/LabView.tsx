@@ -94,7 +94,7 @@ export function LabView({
 				/>
 			</label>
 			<details>
-				<summary>Glossary / Explanation</summary>
+				<summary>{translate(language, "Glossary / Explanation")}</summary>
 				<p>{lesson.explanation}</p>
 			</details>
 			<p className="print-explanation">{lesson.explanation}</p>

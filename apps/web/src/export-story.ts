@@ -7,46 +7,8 @@ export function saveLocal(name: string, data: Blob) {
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function exportStory(
-	story: Story,
-	format: "json" | "txt" | "svg" | "png",
-	step: number,
-) {
+export function exportStory(story: Story, format: "svg" | "png", step: number) {
 	const name = `remora-${story.id}`;
-	if (format === "json") {
-		saveLocal(
-			`${name}.json`,
-			new Blob(
-				[
-					JSON.stringify(
-						{ schemaVersion: 1, story },
-						(_, v) => (typeof v === "bigint" ? v.toString() : v),
-						2,
-					),
-				],
-				{ type: "application/json" },
-			),
-		);
-		return;
-	}
-	if (format === "txt") {
-		const lines = [
-			story.summary,
-			...story.steps.map(
-				(s) =>
-					`#${s.packetIds.join(",")} ${s.timestampNs ?? "untimed"} ${s.source} -> ${s.destination}: ${s.message} [${s.confidence}]`,
-			),
-			...story.findings.map(
-				(f) => `${f.severity} / ${f.confidence}: ${f.message} (${f.filter})`,
-			),
-			...story.limitations,
-		];
-		saveLocal(
-			`${name}.txt`,
-			new Blob([lines.join("\n")], { type: "text/plain" }),
-		);
-		return;
-	}
 	const s = story.steps[step];
 	if (!s) return;
 	const left = story.actors[0],

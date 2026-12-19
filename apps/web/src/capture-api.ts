@@ -1,6 +1,6 @@
 import type { CaptureIndex, Frame } from "../../../packages/capture";
 import type { Decoded } from "../../../packages/protocols";
-import type { Story, Finding } from "../../../packages/analyzers/tcp";
+import type { Story, Finding, Evidence } from "../../../packages/analyzers/tcp";
 import type { Edge } from "../../../packages/visualization/topology";
 import type { summarize } from "../../../packages/flows";
 import type { ProtocolResult } from "../../../packages/analyzers/protocols";
@@ -12,12 +12,25 @@ export interface Row {
 	protocol: string;
 	warning: boolean;
 }
+export type StoryPreview = Story & {
+	findingCount: number;
+	findingPackets: number[];
+	rttCount: number;
+};
 export type Request =
 	| { job: number; kind: "open"; file: File }
 	| { job: number; kind: "page"; start: number; token: number; filter: string }
 	| { job: number; kind: "detail"; id: number; token: number }
 	| { job: number; kind: "story"; id: string; token: number }
-	| { job: number; kind: "findings"; start: number; token: number };
+	| { job: number; kind: "findings"; start: number; token: number }
+	| {
+			job: number;
+			kind: "step-evidence";
+			id: string;
+			step: number;
+			token: number;
+	  }
+	| { job: number; kind: "story-export"; id: string; format: "json" | "txt" };
 export type Response =
 	| { job: number; kind: "progress"; bytes: number; packets: number }
 	| {
@@ -38,7 +51,7 @@ export type Response =
 			edges: Edge[];
 			topologyLimit: boolean;
 	  }
-	| { job: number; kind: "story"; token: number; story: Story }
+	| { job: number; kind: "story"; token: number; story: StoryPreview }
 	| { job: number; kind: "findings"; token: number; rows: Finding[] }
 	| { job: number; kind: "page"; token: number; rows: Row[]; total: number }
 	| {
@@ -49,5 +62,14 @@ export type Response =
 			decoded: Decoded;
 			bytes: Uint8Array;
 	  }
+	| {
+			job: number;
+			kind: "step-evidence";
+			token: number;
+			id: string;
+			step: number;
+			evidence: Evidence[];
+	  }
+	| { job: number; kind: "story-export"; name: string; blob: Blob }
 	| { job: number; kind: "error"; message: string };
 export const PAGE_SIZE = 100;

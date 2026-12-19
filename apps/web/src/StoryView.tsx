@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Organism } from "./Organism";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { StoryPreview } from "./capture-api";
 import type { Evidence, Story } from "../../../packages/analyzers/tcp";
 import { makeTimeline, positionAt } from "../../../packages/timeline";
 import { exportStory } from "./export-story";
@@ -20,6 +21,8 @@ import { translate } from "./localization";
 
 export function StoryView({
 	story,
+	activeEvidence,
+	exportText,
 	inspect,
 	sync,
 	paused,
@@ -30,7 +33,9 @@ export function StoryView({
 	initialPlaying,
 	language,
 }: {
-	story: Story;
+	story: StoryPreview;
+	activeEvidence: Evidence[] | undefined;
+	exportText: (format: "json" | "txt") => void;
 	sync: (id: number, evidence?: Evidence) => void;
 	paused: boolean;
 	fish: boolean;
@@ -105,11 +110,7 @@ export function StoryView({
 	const start = Math.max(0, Math.min(step - 2, story.steps.length - 5));
 	const [transcriptPage, setTranscriptPage] = useState(0);
 	const origin = story.steps[0]?.timestampNs;
-	const marked = useMemo(
-		() =>
-			new Set(story.findings.flatMap((f) => f.evidence.map((e) => e.packetId))),
-		[story],
-	);
+	const marked = useMemo(() => new Set(story.findingPackets), [story]);
 	const client = useMemo(
 		() =>
 			story.summaryKey === "tcp.summary.handshake"
@@ -117,6 +118,7 @@ export function StoryView({
 				: undefined,
 		[story],
 	);
+	const chartSteps = story.steps.slice(Math.max(0, step - 24), step + 26);
 	const divisor = Math.max(1, story.steps.length - 1);
 	const ticks = useMemo(
 		() =>
@@ -160,7 +162,11 @@ export function StoryView({
 						<button
 							type="button"
 							key={format}
-							onClick={() => exportStory(story, format, step)}
+							onClick={() =>
+								format === "json" || format === "txt"
+									? exportText(format)
+									: exportStory(story, format, step)
+							}
 						>
 							Save {format.toUpperCase()}
 						</button>
@@ -310,7 +316,7 @@ export function StoryView({
 							</label>
 							<button
 								type="button"
-								disabled={!story.findings.length}
+								disabled={!story.findingCount}
 								onClick={() => {
 									const next = story.steps.findIndex(
 										(s, i) => i > step && marked.has(s.packetIds[0] ?? 0),
@@ -395,10 +401,10 @@ export function StoryView({
 							</div>
 						)}
 						<div className="references">
-							{active.evidence.map((e) => (
+							{(activeEvidence ?? active.evidence).map((e) => (
 								<button
 									type="button"
-									key={`${e.packetId}-${e.field}`}
+									key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 									onClick={() => inspect(e.packetId, e)}
 								>
 									#{e.packetId} {e.field}
@@ -415,7 +421,9 @@ export function StoryView({
 				</>
 			)}
 			<details className="transcript">
-				<summary>Story transcript · {story.steps.length} steps</summary>
+				<summary>
+					{t("Story transcript")} · {story.steps.length} steps
+				</summary>
 				<div className="pagination">
 					<button
 						type="button"
@@ -453,8 +461,62 @@ export function StoryView({
 					</p>
 				))}
 			</details>
-			<h3>Findings ({story.findings.length})</h3>
-			{!story.findings.length && <p>No findings from the current TCP rules.</p>}
+			<details>
+				<summary>{t("Observed TCP window and payload")}</summary>
+				<p className="technical">
+					Raw advertised window (unscaled) and captured payload bytes for up to
+					50 steps near the selected packet.
+				</p>
+				<div className="panel">
+					<SeriesPlot
+						label="Advertised window (raw bytes)"
+						values={chartSteps.map((s) => Number(s.messageParams.window ?? 0))}
+					/>
+					<SeriesPlot
+						label="Captured payload rate per next observed interval (B/s)"
+						values={chartSteps.map((s, i) => {
+							const next = chartSteps[i + 1]?.timestampNs;
+							return s.timestampNs != null &&
+								next != null &&
+								next > s.timestampNs
+								? (Number(s.messageParams.capturedBytes ?? 0) * 1e9) /
+										Number(next - s.timestampNs)
+								: null;
+						})}
+					/>
+				</div>
+				<div className="table-scroll">
+					<table>
+						<thead>
+							<tr>
+								<th>{t("Packet")}</th>
+								<th>{t("Window")}</th>
+								<th>{t("Payload bytes")}</th>
+							</tr>
+						</thead>
+						<tbody>
+							{story.steps.slice(Math.max(0, step - 24), step + 26).map((s) => (
+								<tr key={s.id}>
+									<td>
+										<button
+											type="button"
+											onClick={() => inspect(s.packetIds[0] ?? 0)}
+										>
+											#{s.packetIds[0]}
+										</button>
+									</td>
+									<td>{s.messageParams.window ?? "—"}</td>
+									<td>{s.messageParams.capturedBytes ?? "—"}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</details>
+			<h3>Findings ({story.findingCount})</h3>
+			{!story.findingCount && (
+				<p>{t("No findings from the current TCP rules.")}</p>
+			)}
 			{story.findings.slice(0, 100).map((f) => (
 				<article className="finding" key={f.id}>
 					<strong>
@@ -469,7 +531,7 @@ export function StoryView({
 					{f.evidence.map((e) => (
 						<button
 							type="button"
-							key={`${e.packetId}-${e.field}`}
+							key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 							onClick={() => inspect(e.packetId, e)}
 						>
 							#{e.packetId} {e.field}
@@ -477,11 +539,37 @@ export function StoryView({
 					))}
 				</article>
 			))}
-			{story.findings.length > 100 && <p>Showing first 100 findings.</p>}
+			{story.findingCount > 100 && <p>Showing first 100 findings.</p>}
 
 			{story.rttSamples.length > 0 && (
 				<>
-					<h3>Matched acknowledgment intervals ({story.rttSamples.length})</h3>
+					<h3>Matched acknowledgment intervals ({story.rttCount})</h3>
+					<div className="panel technical">
+						<svg
+							role="img"
+							aria-label="First fifty matched ACK intervals, relative bar heights"
+							viewBox="0 0 500 90"
+							width="100%"
+						>
+							<title>Matched acknowledgment intervals</title>
+							{story.rttSamples.map((s, i) => {
+								const max = Math.max(
+									1,
+									...story.rttSamples.map((v) => Number(v.intervalNs)),
+								);
+								return (
+									<rect
+										key={s.ackPacket}
+										x={(i * 500) / story.rttSamples.length}
+										y={90 - (85 * Number(s.intervalNs)) / max}
+										width={Math.max(1, 500 / story.rttSamples.length - 2)}
+										height={(85 * Number(s.intervalNs)) / max}
+										fill="var(--accent)"
+									/>
+								);
+							})}
+						</svg>
+					</div>
 					{story.rttSamples.slice(0, 50).map((s) => (
 						<p key={s.ackPacket}>
 							<button type="button" onClick={() => inspect(s.sentPacket)}>
@@ -542,5 +630,39 @@ export function StoryView({
 				))}
 			</ul>
 		</>
+	);
+}
+
+function SeriesPlot({
+	label,
+	values,
+}: {
+	label: string;
+	values: (number | null)[];
+}) {
+	const max = Math.max(1, ...values.map((value) => value ?? 0));
+	return (
+		<div className="technical">
+			<p>
+				{label} · scale 0–{Math.round(max).toLocaleString("en-US")}
+			</p>
+			<svg role="img" aria-label={label} viewBox="0 0 500 65" width="100%">
+				<title>{label}</title>
+				{values
+					.map((value, i) => ({ value, index: i }))
+					.map(({ value, index }) =>
+						value === null ? null : (
+							<rect
+								key={(index * 500) / values.length}
+								x={(index * 500) / values.length}
+								y={65 - (60 * value) / max}
+								width={Math.max(1, 500 / values.length - 2)}
+								height={(60 * value) / max}
+								fill="var(--accent)"
+							/>
+						),
+					)}
+			</svg>
+		</div>
 	);
 }
