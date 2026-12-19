@@ -13,6 +13,9 @@ export interface ApplicationObservation {
 		offset: number;
 		length: number;
 		ttl: number;
+		nameStart: number;
+		nameLength: number;
+		targetOffsets: number[];
 	}[];
 }
 export interface Field {
@@ -251,6 +254,13 @@ export function decode(bytes: Uint8Array, linkType: number): Decoded {
 				f(`Option ${kind}`, hex(i, n), i, n);
 				i += n;
 			}
+			if (tcp.payloadLength)
+				f(
+					"Captured TCP payload",
+					`${tcp.payloadLength} bytes`,
+					tcp.payloadOffset,
+					tcp.payloadLength,
+				);
 			d.tcp = tcp;
 			inspectApplication(
 				bytes,
@@ -287,6 +297,7 @@ export function decode(bytes: Uint8Array, linkType: number): Decoded {
 			(next === 58 && type === 0x86dd)
 		) {
 			check(offset, 4);
+			check(offset, 8);
 			const kind = next === 1 ? "ICMP" : "ICMPv6",
 				t = u8(offset),
 				code = u8(offset + 1),

@@ -1,7 +1,10 @@
 import type { Step } from "../analyzers/tcp";
 // Capture order is authoritative. A minimum presentation duration keeps short
 // observed intervals readable; original timestamps remain on every step.
-export function makeTimeline(steps: Step[], compressIdle: boolean): number[] {
+export function makeTimeline(
+	steps: Pick<Step, "timestampNs">[],
+	compressIdle: boolean,
+): number[] {
 	const starts: number[] = [];
 	let elapsed = 0;
 	for (let i = 0; i < steps.length; i++) {

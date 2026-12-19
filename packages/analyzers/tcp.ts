@@ -103,6 +103,7 @@ export function analyzeTcp(flow: Flow): Story {
 		handshake = false,
 		state = "Unknown",
 		handshakeAmbiguous = false;
+	let resetPacket: Observation | undefined;
 	const seen = new Map<
 		string,
 		{
@@ -119,6 +120,11 @@ export function analyzeTcp(flow: Flow): Story {
 			finAckPacket?: Observation;
 			pending: Map<number, Observation | null>;
 			lastAck?: number;
+			previousInterval?: {
+				sent: Observation;
+				ack: Observation;
+				interval: bigint;
+			};
 		}
 	>();
 	function finding(
@@ -149,7 +155,10 @@ export function analyzeTcp(flow: Flow): Story {
 		let message = "TCP segment observed",
 			confidence: "high" | "medium" = "high";
 		let messageKey = "tcp.segment";
-		const messageParams: Record<string, string | number> = {};
+		const messageParams: Record<string, string | number> = {
+			window: t.window,
+			capturedBytes: t.payloadLength,
+		};
 		const related: Evidence[] = [];
 		const synOnly = (t.flags & 0x17) === 2;
 		const synReply = (t.flags & 0x17) === 18;
@@ -157,10 +166,17 @@ export function analyzeTcp(flow: Flow): Story {
 			reset = !!(t.flags & 4),
 			fin = !!(t.flags & 1);
 		if (reset) {
+			resetPacket = p;
+			for (const direction of seen.values()) direction.pending.clear();
 			state = "Reset observed";
 			message = "Reset flag observed";
 			messageKey = "tcp.reset";
 			finding(p, "reset", message, ["Flags"]);
+		} else if (resetPacket) {
+			confidence = "medium";
+			message = "TCP segment observed after reset";
+			messageKey = "tcp.afterReset";
+			related.push(...evidence(resetPacket, ["Flags", "Sequence"]));
 		} else if (synOnly) {
 			if (!syn) {
 				syn = p;
@@ -252,7 +268,7 @@ export function analyzeTcp(flow: Flow): Story {
 			length =
 				t.declaredPayloadLength + (synOnly || synReply ? 1 : 0) + (fin ? 1 : 0),
 			end = start + length;
-		if (length > 0 && !reset) {
+		if (length > 0 && !resetPacket) {
 			const key = `${start}:${end}`,
 				prior = direction.ranges.get(key);
 			if (prior)
@@ -317,6 +333,7 @@ export function analyzeTcp(flow: Flow): Story {
 		}
 		if (
 			ack &&
+			!resetPacket &&
 			!synOnly &&
 			!synReply &&
 			!reset &&
@@ -342,7 +359,7 @@ export function analyzeTcp(flow: Flow): Story {
 						])
 					: [],
 			);
-		if (ack) {
+		if (ack && !resetPacket) {
 			direction.ack = t.acknowledgment;
 			direction.window = t.window;
 			direction.lastAckPacket = p;
@@ -361,10 +378,48 @@ export function analyzeTcp(flow: Flow): Story {
 					p.timestampNs !== null &&
 					p.timestampNs >= sent.timestampNs
 				) {
+					const interval = p.timestampNs - sent.timestampNs;
+					const prev = other.previousInterval;
+					if (
+						prev &&
+						prev.interval > 0n &&
+						interval >= 4n * prev.interval &&
+						interval - prev.interval >= 10_000_000n
+					) {
+						finding(
+							p,
+							"ack-interval-increase",
+							`Matched ACK interval increased from ${prev.interval} ns to ${interval} ns`,
+							["Acknowledgment", "Flags"],
+							[
+								"Delayed acknowledgment",
+								"Network or endpoint delay",
+								"Capture timing",
+							],
+							[
+								...evidence(sent, [
+									"Sequence",
+									"Flags",
+									"Total length",
+									"Payload length",
+									"Data offset",
+								]),
+								...evidence(prev.sent, [
+									"Sequence",
+									"Flags",
+									"Total length",
+									"Payload length",
+									"Data offset",
+								]),
+								...evidence(prev.ack, ["Acknowledgment", "Flags"]),
+							],
+						);
+					}
+					other.previousInterval = { sent, ack: p, interval };
 					story.rttSamples.push({
 						sentPacket: sent.packetId,
 						ackPacket: p.packetId,
-						intervalNs: p.timestampNs - sent.timestampNs,
+						intervalNs: interval,
 					});
 				}
 				other.lastAck = t.acknowledgment;
@@ -379,12 +434,12 @@ export function analyzeTcp(flow: Flow): Story {
 				other.finAckPacket = p;
 			}
 		}
-		if (fin) {
+		if (fin && !resetPacket) {
 			direction.fin = nextSequence(t.sequence, t.declaredPayloadLength + 1);
 			direction.finPacket = p;
 		}
 		if (
-			!reset &&
+			!resetPacket &&
 			before !== "Both FINs acknowledged" &&
 			seen.size === 2 &&
 			Array.from(seen.values()).every((d) => d.finAck)
@@ -415,7 +470,21 @@ export function analyzeTcp(flow: Flow): Story {
 			evidence: Array.from(
 				new Map(
 					[
-						...evidence(p, ["Flags", "Sequence", "Acknowledgment", "Window"]),
+						...evidence(p, [
+							"Flags",
+							"Sequence",
+							"Acknowledgment",
+							"Window",
+							...(t.declaredPayloadLength
+								? [
+										"Total length",
+										"Payload length",
+										"Header length",
+										"Data offset",
+										"Captured TCP payload",
+									]
+								: []),
+						]),
 						...related,
 					].map((e) => [`${e.packetId}-${e.field}-${e.byteOffset}`, e]),
 				).values(),
@@ -432,6 +501,7 @@ export function analyzeTcp(flow: Flow): Story {
 				"Capture started or ended mid-conversation",
 				"Packet loss or connection failure",
 			],
+			resetPacket ? evidence(resetPacket, ["Flags", "Sequence"]) : [],
 		);
 	}
 	if (

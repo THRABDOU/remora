@@ -10,6 +10,7 @@ export function tcpFrame(
 	const bytes = new Uint8Array(54 + payload.length);
 	const v = new DataView(bytes.buffer);
 	bytes.set([2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 1, 8, 0], 0);
+	if (reverse) bytes.set([2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2], 0);
 	bytes[14] = 0x45;
 	v.setUint16(16, 40 + payload.length);
 	bytes[22] = 64;

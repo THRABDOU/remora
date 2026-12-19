@@ -3,6 +3,7 @@ export const storyText: Record<Language, Record<string, string>> = {
 	en: {
 		"tcp.segment": "TCP segment observed",
 		"tcp.reset": "Reset flag observed",
+		"tcp.afterReset": "TCP segment observed after reset",
 		"tcp.syn": "Connection request observed",
 		"tcp.synRepeated": "Repeated or competing SYN observed",
 		"tcp.synAck": "SYN-ACK acknowledges the observed SYN",
@@ -21,6 +22,7 @@ export const storyText: Record<Language, Record<string, string>> = {
 	fr: {
 		"tcp.segment": "Segment TCP observé",
 		"tcp.reset": "Drapeau RST observé",
+		"tcp.afterReset": "Segment TCP observé après réinitialisation",
 		"tcp.syn": "Demande de connexion observée",
 		"tcp.synRepeated": "SYN répété ou concurrent observé",
 		"tcp.synAck": "Le SYN-ACK confirme le SYN observé",
@@ -55,6 +57,7 @@ export const storyText: Record<Language, Record<string, string>> = {
 		"Both FINs acknowledged": "Les deux FIN sont confirmés",
 		Limitations: "Limites",
 		"finding.reset": "Drapeau RST observé",
+		"finding.ack-interval-increase": "Augmentation de l’intervalle ACK observé",
 		"finding.zero-window": "Fenêtre de réception annoncée nulle",
 		"finding.retransmission-candidate": "Plage de séquence répétée observée",
 		"finding.out-of-order-candidate":
@@ -66,6 +69,7 @@ export const storyText: Record<Language, Record<string, string>> = {
 	ar: {
 		"tcp.segment": "تم رصد مقطع TCP",
 		"tcp.reset": "تم رصد علم إعادة الضبط",
+		"tcp.afterReset": "تم رصد مقطع TCP بعد إعادة الضبط",
 		"tcp.syn": "تم رصد طلب اتصال",
 		"tcp.synRepeated": "تم رصد SYN متكرر أو متنافس",
 		"tcp.synAck": "يؤكد SYN-ACK طلب SYN المرصود",
@@ -101,6 +105,8 @@ export const storyText: Record<Language, Record<string, string>> = {
 		"Both FINs acknowledged": "تم تأكيد علمي FIN",
 		Limitations: "القيود",
 		"finding.reset": "تم رصد علم إعادة الضبط",
+		"finding.ack-interval-increase":
+			"زيادة الفاصل الزمني المرصود لتأكيد الاستلام",
 		"finding.zero-window": "نافذة الاستقبال المعلنة تساوي صفراً",
 		"finding.retransmission-candidate": "تم رصد نطاق تسلسل متكرر",
 		"finding.out-of-order-candidate": "يبدأ النطاق قبل نهاية نطاق مرصود مسبقاً",

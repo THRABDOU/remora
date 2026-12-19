@@ -34,7 +34,7 @@ function dns(response = false, code = 0, cycle = false) {
 	return b;
 }
 function dhcp(code: number) {
-	const b = new Uint8Array(244),
+	const b = new Uint8Array(256),
 		v = new DataView(b.buffer);
 	b[0] = code === 2 || code === 5 || code === 6 ? 2 : 1;
 	b[1] = 1;
@@ -42,8 +42,16 @@ function dhcp(code: number) {
 	v.setUint32(4, 11);
 	b.set([2, 0, 0, 0, 0, 1], 28);
 	v.setUint32(236, 0x63825363);
-	b.set([53, 1, code, 255], 240);
-	return udp(b, 68, 67);
+	if (b[0] === 2) b.set([192, 0, 2, 10], 16);
+	b.set(
+		code === 1
+			? [53, 1, code, 255]
+			: code === 3
+				? [53, 1, code, 54, 4, 192, 0, 2, 2, 50, 4, 192, 0, 2, 10, 255]
+				: [53, 1, code, 54, 4, 192, 0, 2, 2, 255],
+		240,
+	);
+	return b[0] === 2 ? udp(b, 67, 68, true) : udp(b, 68, 67);
 }
 function arp(mac: number) {
 	const b = new Uint8Array(42),

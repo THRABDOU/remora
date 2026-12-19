@@ -92,6 +92,7 @@ export class FlowTracker {
 					"Header length",
 					"Payload length",
 					"Data offset",
+					"Captured TCP payload",
 				].includes(f.name),
 			),
 			truncated:
@@ -101,13 +102,18 @@ export class FlowTracker {
 		this.count++;
 		if (!(tcp.flags & 2)) flow.started = true;
 		if (tcp.flags & 4) flow.closed = true;
+		return flow.id;
 	}
 }
 export function summarize(flow: Flow) {
 	const { packets, ...rest } = flow;
+	const first = packets[0]?.timestampNs,
+		last = packets.at(-1)?.timestampNs;
 	return {
 		...rest,
 		count: packets.length,
 		firstPacket: packets[0]?.packetId ?? 0,
+		durationNs:
+			first != null && last != null && last >= first ? last - first : null,
 	};
 }

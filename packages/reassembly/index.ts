@@ -151,6 +151,27 @@ export async function reassemble(
 									field: f.name,
 									byteOffset: range.p.tcp.payloadOffset + offset,
 									byteLength: size,
+									...(f.bitLength === undefined
+										? {}
+										: {
+												bitOffset: Math.max(
+													0,
+													(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
+												),
+												bitLength: Math.max(
+													0,
+													Math.min(
+														size * 8,
+														(f.bitOffset ?? 0) +
+															f.bitLength -
+															(cursor - f.byteOffset) * 8,
+													) -
+														Math.max(
+															0,
+															(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
+														),
+												),
+											}),
 								});
 								cursor += size;
 							}

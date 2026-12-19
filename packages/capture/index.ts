@@ -215,10 +215,14 @@ export async function indexCapture(
 					}
 					addInterface(info);
 					interfaces.push(info);
-				} else if (type === 6) {
+				} else if (type === 6 || type === 2) {
 					if (length < 32) throw new Error("Short enhanced packet block");
 					const b = await read(pos + 8, 20);
-					const info = interfaces[b.getUint32(0, little)];
+					// Obsolete Packet Blocks have a 16-bit interface ID and a 16-bit drops count.
+					const info =
+						interfaces[
+							type === 2 ? b.getUint16(0, little) : b.getUint32(0, little)
+						];
 					const cap = b.getUint32(12, little);
 					if (!info || 32 + padded(cap) > length)
 						throw new Error("Invalid enhanced packet block");
@@ -241,7 +245,6 @@ export async function indexCapture(
 					frame(info, cap, orig, pos + 12, null);
 				} else {
 					warn(`Skipped unsupported block type ${type} at ${pos}`);
-					if (type === 2) result.partial = true;
 				}
 				pos += length;
 			}

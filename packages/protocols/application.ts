@@ -50,7 +50,7 @@ export function inspectApplication(
 				u16(start + 8),
 				u16(start + 10),
 			];
-		if (counts.reduce((a, b) => a + b, 0) > 256)
+		if ((counts[0] ?? 0) > 32 || counts.reduce((a, b) => a + b, 0) > 256)
 			throw Error("DNS record budget reached");
 		f("Transaction ID", u16(start), start, 2);
 		f("Response", flags >> 15, start + 2, 1, 0, 1);
@@ -60,9 +60,19 @@ export function inspectApplication(
 		f("Answers", counts[1] ?? 0, start + 6, 2);
 		f("Authority records", counts[2] ?? 0, start + 8, 2);
 		f("Additional records", counts[3] ?? 0, start + 10, 2);
+		const compressionTargets = new Set<number>();
 		function name(at: number) {
 			const seen = new Set<number>();
 			const labels: string[] = [];
+			const targetOffsets: number[] = [];
+			const target = (at: number, length: number) => {
+				if (!jumped) return;
+				targetOffsets.push(at);
+				if (!compressionTargets.has(at)) {
+					compressionTargets.add(at);
+					f("Compression target", ascii(at, length), at, length);
+				}
+			};
 			let p = at,
 				consumed = 0,
 				jumped = false,
@@ -74,6 +84,7 @@ export function inspectApplication(
 				const size = u8(p);
 				if ((size & 192) === 192) {
 					require(p, 2);
+					target(p, 2);
 					if (!jumped) consumed += 2;
 					jumped = true;
 					p = start + ((size & 63) << 8) + u8(p + 1);
@@ -81,8 +92,12 @@ export function inspectApplication(
 				}
 				if (size & 192) throw Error("Invalid DNS label");
 				if (!jumped) consumed += 1 + size;
-				if (size === 0) return { value: labels.join(".") || ".", consumed };
+				if (size === 0) {
+					target(p, 1);
+					return { value: labels.join(".") || ".", consumed, targetOffsets };
+				}
 				require(p + 1, size);
+				target(p, size + 1);
 				total += size + 1;
 				if (total > 255) throw Error("DNS name length exceeded");
 				labels.push(ascii(p + 1, size));
@@ -105,6 +120,7 @@ export function inspectApplication(
 			p += 4;
 		}
 		for (let i = 0; i < counts.slice(1).reduce((a, b) => a + b, 0); i++) {
+			const nameStart = p;
 			const n = name(p);
 			f("Record name", n.value, p, n.consumed);
 			p += n.consumed;
@@ -114,6 +130,7 @@ export function inspectApplication(
 			const ttl = u32(p + 4),
 				recordClass = u16(p + 2);
 			f("Record type", t, p, 2);
+			f("Record class", recordClass, p + 2, 2);
 			f("TTL", u32(p + 4), p + 4, 4);
 			f("Data length", len, p + 8, 2);
 			p += 10;
@@ -127,6 +144,9 @@ export function inspectApplication(
 						offset: p,
 						length: len,
 						ttl,
+						nameStart,
+						nameLength: n.consumed,
+						targetOffsets: n.targetOffsets,
 					});
 			} else if (t === 28 && len === 16)
 				f(
@@ -194,6 +214,15 @@ export function inspectApplication(
 			p += n;
 		}
 		if (!code) throw Error("DHCP message type absent");
+		const reply = [2, 5, 6].includes(code);
+		if (
+			u8(start) !== (reply ? 2 : 1) ||
+			((ports[0] !== 67 || ports[1] !== 67) &&
+				(ports[0] !== (reply ? 67 : 68) || ports[1] !== (reply ? 68 : 67)))
+		)
+			throw Error(
+				"DHCP message disagrees with BOOTP operation or UDP direction",
+			);
 		d.application = { kind: "DHCP", id: `${u32(start + 4)}|${mac}`, code };
 	} else if (transport === "TCP") {
 		// Recognize complete TLS records at visible record boundaries. Encrypted payload stays opaque.
@@ -225,21 +254,27 @@ export function inspectApplication(
 			f("Handshake type", kind, h, 1);
 			f("Handshake length", len, h + 1, 3);
 			if (limit > stop) throw Error("TLS handshake spans records");
-			d.application = { kind: "TLS", code: kind };
-			if (kind !== 1 && kind !== 2) return;
+			if (kind !== 1 && kind !== 2) {
+				d.application = { kind: "TLS", code: kind };
+				return;
+			}
 			require(h + 4, 35, limit);
 			f("Hello legacy version", u16(h + 4).toString(16), h + 4, 2);
 			let p = h + 38;
 			const session = u8(p++);
+			if (session > 32) throw Error("Invalid TLS session ID length");
 			require(p, session, limit);
 			p += session;
 			if (kind === 1) {
 				require(p, 2, limit);
 				const cipherLen = u16(p);
+				if (cipherLen < 2 || cipherLen % 2)
+					throw Error("Invalid TLS cipher list length");
 				p += 2;
 				require(p, cipherLen + 1, limit);
 				p += cipherLen;
 				const comp = u8(p++);
+				if (!comp) throw Error("Invalid TLS compression list length");
 				require(p, comp, limit);
 				p += comp;
 			} else {
@@ -247,7 +282,10 @@ export function inspectApplication(
 				f("Cipher suite", u16(p).toString(16), p, 2);
 				p += 3;
 			}
-			if (p === limit) return;
+			if (p === limit) {
+				d.application = { kind: "TLS", code: kind };
+				return;
+			}
 			require(p, 2, limit);
 			const extEnd = p + 2 + u16(p);
 			p += 2;
@@ -278,6 +316,7 @@ export function inspectApplication(
 					);
 				p += size;
 			}
+			d.application = { kind: "TLS", code: kind };
 			return;
 		}
 		if (![67, 68, 71, 72, 79, 80, 84].includes(u8(start))) return;
