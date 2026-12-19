@@ -1,3 +1,20 @@
+import { inspectApplication } from "./application";
+export interface ApplicationObservation {
+	kind: "DNS" | "DHCP" | "ARP" | "ICMP" | "ICMPv6" | "TLS" | "HTTP/1.1";
+	id?: string;
+	code: number;
+	response?: boolean;
+	question?: string;
+	alert?: boolean;
+	mac?: string;
+	answers?: {
+		name: string;
+		address: string;
+		offset: number;
+		length: number;
+		ttl: number;
+	}[];
+}
 export interface Field {
 	name: string;
 	value: string;
@@ -30,6 +47,7 @@ export interface Decoded {
 	vlan: number[];
 	tcp?: Tcp;
 	udp?: { sourcePort: number; destinationPort: number };
+	application?: ApplicationObservation;
 }
 export function decode(bytes: Uint8Array, linkType: number): Decoded {
 	const d: Decoded = {
@@ -94,6 +112,30 @@ export function decode(bytes: Uint8Array, linkType: number): Decoded {
 			type = u16(offset + 2);
 			f("EtherType", `0x${type.toString(16)}`, offset + 2, 2);
 			offset += 4;
+		}
+		if (type === 0x0806) {
+			check(offset, 28);
+			if (
+				u16(offset) !== 1 ||
+				u16(offset + 2) !== 0x0800 ||
+				u8(offset + 4) !== 6 ||
+				u8(offset + 5) !== 4
+			)
+				throw Error("Unsupported ARP address format");
+			const f = layer("ARP"),
+				op = u16(offset + 6),
+				mac = hex(offset + 8, 6),
+				sender = Array.from(bytes.subarray(offset + 14, offset + 18)).join("."),
+				target = Array.from(bytes.subarray(offset + 24, offset + 28)).join(".");
+			f("Operation", op, offset + 6, 2);
+			f("Sender MAC", mac, offset + 8, 6);
+			f("Sender IP", sender, offset + 14, 4);
+			f("Target MAC", hex(offset + 18, 6), offset + 18, 6);
+			f("Target IP", target, offset + 24, 4);
+			d.source = sender;
+			d.destination = target;
+			d.application = { kind: "ARP", code: op, mac };
+			return d;
 		}
 		let next: number, declaredEnd: number;
 		if (type === 0x0800) {
@@ -210,6 +252,15 @@ export function decode(bytes: Uint8Array, linkType: number): Decoded {
 				i += n;
 			}
 			d.tcp = tcp;
+			inspectApplication(
+				bytes,
+				tcp.payloadOffset,
+				end,
+				"TCP",
+				[tcp.sourcePort, tcp.destinationPort],
+				layer,
+				d,
+			);
 		} else if (next === 17) {
 			check(offset, 8);
 			const len = u16(offset + 4);
@@ -222,6 +273,47 @@ export function decode(bytes: Uint8Array, linkType: number): Decoded {
 			f("Destination port", d.udp.destinationPort, offset + 2, 2);
 			f("Length", len, offset + 4, 2);
 			f("Checksum", u16(offset + 6), offset + 6, 2);
+			inspectApplication(
+				bytes,
+				offset + 8,
+				Math.min(end, offset + len),
+				"UDP",
+				[d.udp.sourcePort, d.udp.destinationPort],
+				layer,
+				d,
+			);
+		} else if (
+			(next === 1 && type === 0x0800) ||
+			(next === 58 && type === 0x86dd)
+		) {
+			check(offset, 4);
+			const kind = next === 1 ? "ICMP" : "ICMPv6",
+				t = u8(offset),
+				code = u8(offset + 1),
+				f = layer(kind);
+			f("Type", t, offset, 1);
+			f("Code", code, offset + 1, 1);
+			f("Checksum", u16(offset + 2), offset + 2, 2);
+			if (
+				(next === 1 && (t === 0 || t === 8)) ||
+				(next === 58 && (t === 128 || t === 129))
+			) {
+				check(offset, 8);
+				f("Identifier", u16(offset + 4), offset + 4, 2);
+				f("Sequence", u16(offset + 6), offset + 6, 2);
+			}
+			if (next === 58 && (t === 135 || t === 136)) {
+				check(offset, 24);
+				f(
+					"Target IPv6",
+					Array.from({ length: 8 }, (_, i) =>
+						u16(offset + 8 + i * 2).toString(16),
+					).join(":"),
+					offset + 8,
+					16,
+				);
+			}
+			d.application = { kind, code: t };
 		} else throw new Error(`Unsupported IP protocol ${next}`);
 	} catch (e) {
 		d.warnings.push(e instanceof Error ? e.message : "Invalid packet");

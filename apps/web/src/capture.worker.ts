@@ -6,6 +6,7 @@ import {
 import { decode } from "../../../packages/protocols";
 import { FlowTracker, summarize } from "../../../packages/flows";
 import { analyzeTcp } from "../../../packages/analyzers/tcp";
+import { ProtocolTracker } from "../../../packages/analyzers/protocols";
 import { reassemble } from "../../../packages/reassembly";
 import {
 	PAGE_SIZE,
@@ -45,6 +46,7 @@ async function handle(request: Request) {
 		source = fileSource(request.file);
 		index = undefined;
 		tracker = new FlowTracker();
+		const application = new ProtocolTracker();
 		const current = job;
 		const input = source;
 		index = await indexCapture(input, async (bytes, packets) => {
@@ -62,6 +64,7 @@ async function handle(request: Request) {
 			);
 			protocols[d.protocol] = (protocols[d.protocol] ?? 0) + 1;
 			tracker.add(frame, d);
+			application.add(frame, d);
 			if (d.warnings.length || frame.capturedLength < frame.originalLength)
 				warned++;
 			if (frame.timestampNs !== null) {
@@ -84,6 +87,7 @@ async function handle(request: Request) {
 			warned,
 			flows: tracker.flows.map(summarize),
 			flowLimit: tracker.limited,
+			application: application.finish(),
 		});
 	} else if (request.job === job && index && source) {
 		if (request.kind === "page") {

@@ -2,6 +2,7 @@ import type { CaptureIndex, Frame } from "../../../packages/capture";
 import type { Decoded } from "../../../packages/protocols";
 import type { Story } from "../../../packages/analyzers/tcp";
 import type { summarize } from "../../../packages/flows";
+import type { ProtocolResult } from "../../../packages/analyzers/protocols";
 
 export interface Row {
 	frame: Frame;
@@ -28,6 +29,7 @@ export type Response =
 			warned: number;
 			flows: ReturnType<typeof summarize>[];
 			flowLimit: boolean;
+			application: ProtocolResult;
 	  }
 	| { job: number; kind: "story"; token: number; story: Story }
 	| { job: number; kind: "page"; token: number; rows: Row[] }

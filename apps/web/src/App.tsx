@@ -39,9 +39,9 @@ export function App() {
 		[page, setPage] = useState(0),
 		[detail, setDetail] = useState<Detail>();
 	const [field, setField] = useState<Field>(),
-		[tab, setTab] = useState<"Overview" | "Packets" | "Flows" | "Replay">(
-			"Overview",
-		);
+		[tab, setTab] = useState<
+			"Overview" | "Packets" | "Flows" | "Replay" | "Findings"
+		>("Overview");
 	const [bytePage, setBytePage] = useState(0);
 	const [error, setError] = useState(false);
 	useEffect(() => () => worker.current?.terminate(), []);
@@ -224,7 +224,9 @@ export function App() {
 			) : (
 				<main className="workspace">
 					<nav aria-label="Workspace">
-						{(["Overview", "Flows", "Replay", "Packets"] as const).map((t) => (
+						{(
+							["Overview", "Flows", "Replay", "Packets", "Findings"] as const
+						).map((t) => (
 							<button
 								type="button"
 								key={t}
@@ -246,6 +248,88 @@ export function App() {
 							</div>
 						)}
 						{error && <p role="alert">{status}</p>}
+						{complete && tab === "Findings" && (
+							<>
+								<h2>Protocol findings</h2>
+								{complete.application.correlations.length > 0 && (
+									<>
+										<h3>Observed associations</h3>
+										{complete.application.correlations
+											.slice(0, 100)
+											.map((c) => (
+												<article className="finding" key={c.id}>
+													<p>{c.message}</p>
+													{Array.from(
+														new Map(
+															c.evidence.map((e) => [
+																`${e.packetId}-${e.field}-${e.byteOffset}`,
+																e,
+															]),
+														).values(),
+													).map((e) => (
+														<button
+															type="button"
+															key={`${e.packetId}-${e.field}-${e.byteOffset}`}
+															onClick={() => select(e.packetId, e)}
+														>
+															#{e.packetId} {e.field}
+														</button>
+													))}
+												</article>
+											))}
+									</>
+								)}
+								{complete.application.limited && (
+									<p>Application observation budget reached.</p>
+								)}
+								{complete.application.findings.length === 0 && (
+									<p>
+										No findings from current application protocol rules. TCP
+										findings appear in the flow story.
+									</p>
+								)}
+								{complete.application.findings.slice(0, 100).map((f) => (
+									<article key={f.id} className="finding">
+										<strong>{f.message}</strong>
+										<p>
+											{f.severity} · {f.confidence} confidence
+										</p>
+										{f.alternatives.length > 0 && (
+											<p>Possible explanations: {f.alternatives.join(", ")}</p>
+										)}
+										{f.evidence.map((e) => (
+											<button
+												type="button"
+												key={`${e.packetId}-${e.field}-${e.byteOffset}`}
+												onClick={() => select(e.packetId, e)}
+											>
+												#{e.packetId} {e.field}
+											</button>
+										))}
+									</article>
+								))}
+								<h3>
+									Application observations (
+									{complete.application.packets.length})
+								</h3>
+								{complete.application.packets.slice(0, 100).map((p) => (
+									<div className="flow-row" key={p.packetId}>
+										<button
+											type="button"
+											onClick={() => select(p.packetId, p.evidence[0])}
+										>
+											#{p.packetId} {p.summary}
+										</button>
+										<small>
+											{p.source} → {p.destination}
+										</small>
+									</div>
+								))}
+								{complete.application.packets.length > 100 && (
+									<p>Showing first 100 application observations.</p>
+								)}
+							</>
+						)}
 						{complete && tab === "Flows" && (
 							<>
 								<h2>TCP conversations</h2>
