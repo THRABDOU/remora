@@ -8,3 +8,11 @@ On PR/push: pinned toolchain, frozen pnpm install, lint, typecheck, unit/propert
 50 MB parse in seconds without UI freeze, ~200 KB compressed initial JS excluding lazy modules, 60 fps on supported hardware, zero capture uploads. Record hardware/browser, fixture, elapsed time, peak memory, long tasks, frame rate and bundle size. Test on modest hardware. Do not optimize by dropping evidence silently.
 ## Release checklist
 README quick start, architecture, protocol support matrix, known limits, privacy/security, sample provenance, CONTRIBUTING, SECURITY, license confirmation, changelog, actual screenshots, demo clip. Every feature labeled implemented/experimental/planned based on tests. Document blockers and failures honestly.
+
+## Remediation verification status
+
+The private repository CI at a6044a6 completed successfully (Windows/Linux core verification, Linux Chromium, dependency audit, differential and secret scan). Changed workflow configuration includes macOS/Windows/Linux Chromium, pinned action commits, a full-history secret scan, controlled Linux loopback lab and browser preview artifact. These changed jobs require an authorized push to run.
+
+The local production build includes an application-shell service worker and manifest. Chromium has successfully reloaded offline, analyzed a bundled sample and opened a local file offline. Only enumerated build files are cached, with versioned cache names and old versions retired on activation. Native Tauri, standalone install UI across browser engines and native file associations are unverified. Native implementation/build requires Rust and platform SDKs; neither Rust nor MSVC is available on the local machine. TShark lacks Npcap for local wire captures; the CI lab script uses only a controlled loopback HTTP exchange.
+
+The proposed Apache-2.0 project license and dependency license notices are prepared for owner confirmation before publication. The browser artifact is a development preview, not a signed or installable native release. M6 and M7 external reviews remain required. See AUDIT_REPORT.md for remaining acceptance items.

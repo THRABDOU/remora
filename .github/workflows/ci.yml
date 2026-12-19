@@ -6,14 +6,14 @@ jobs:
   verify:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
       - run: corepack enable pnpm
@@ -24,10 +24,16 @@ jobs:
       - run: pnpm build
       - if: runner.os == 'Linux'
         run: pnpm exec playwright install --with-deps --only-shell chromium
+      - if: runner.os != 'Linux'
+        run: pnpm exec playwright install --only-shell chromium
+      - run: pnpm e2e
       - if: runner.os == 'Linux'
-        run: pnpm e2e
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-preview
+          path: apps/web/dist/
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: failures-${{ runner.os }}
           path: test-results/
@@ -37,21 +43,26 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - run: docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 git --redact --log-opts="--all" /repo
       - run: docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 dir --redact /repo
   differential:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
-      - run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tshark
+      - run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tshark tcpdump
       - run: tshark --version
+      - run: bash scripts/lab-capture.sh "$RUNNER_TEMP/remora-lab.pcap"
       - run: pnpm exec vitest run --dir tests/differential
+        env:
+          REMORA_LAB_CAPTURE: ${{ runner.temp }}/remora-lab.pcap

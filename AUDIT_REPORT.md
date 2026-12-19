@@ -19,7 +19,7 @@ Reviewed AGENTS.md, START_PROMPT.md, README, PROGRESS and docs/01–06 against p
 | Browser portability | Firefox 162.0.1 downloaded into workspace. Both the normal headless launch and a dedicated workspace profile stalled before page load. The second timed out at 15 s. Browser compatibility remains unverified beyond Chromium. |
 | GitHub Actions | Reviewed configuration. Hosted jobs unverified. No remote configured and GitHub authentication returned HTTP 401. An unauthenticated Git HTTPS lookup also failed with SEC_E_NO_CREDENTIALS. |
 
-Reproduction artifacts from this audit are in ignored `.local/audit/` (synthetic fixtures and probe sources). Observed screenshots are in ignored `.local/audit-*.png`. Run `pnpm exec vitest run --dir .local/audit --testTimeout=30000` in this workspace to repeat the probes. Fixtures can be generated from the descriptions below using `samples/normal/synthetic.ts` and `samples/normal/lessons.ts`. All probes use local synthetic traffic.
+Historical audit screenshots and selected measurements are retained in ignored .local paths. The temporary expected-defect probes and generated captures were retired after adding corrected-behavior regressions in tests/integration/audit-regressions.test.ts and tests/visual/remediation.spec.ts. All probes used local synthetic traffic.
 
 ## Verified findings
 
@@ -89,3 +89,23 @@ File: `apps/web/src/App.tsx:134,194,770,1211`. At 390×844, open Workspace menu 
 ## Release recommendation
 
 Fix P0-01 and P0-02 first, then P1 diagnostic/evidence/resource defects and their regression tests. Recheck the functional gates and complete M6/M7 before labeling a release compliant with the original specification. The fixes have identifiable code paths and verification criteria. Model escalation is not required at this audit stage.
+
+## Remediation status — local candidate
+
+| Finding | Status and evidence |
+| --- | --- |
+| P0-01 | Corrected. Legacy pcapng Packet Blocks are indexed with their 16-bit interface ID. Mixed legacy/enhanced fixtures pass in both endian modes, including TShark. |
+| P0-02 | Corrected. Reset invalidates pending handshake inference, clears pending ACK intervals, and subsequent uncertain steps link the reset packet. Regression verifies medium confidence and incomplete handshake summary. |
+| P0-03 | Open. Offline shell and reload work in local Chromium. Release docs and proposed license are prepared. Desktop/Tauri, native file association testing, external learner/fluent-reader review, manual screen reader and external tester gate remain pending. No Rust or MSVC toolchain or live capture driver is available locally. |
+| P1-01 | Corrected. Clear DNS association on fresh SYN, FIN and RST, and enforce DNS expiry at SYN association. Positive full-handshake and reused-tuple regressions pass. |
+| P1-02 | Corrected for reproduced cases. Mandatory TLS hello checks, ICMP minimum header, DHCP BOOTP/UDP direction and matching server/requested address. |
+| P1-03 | Corrected for reproduced cases. TCP payload and length ranges, reassembly bit ranges and DNS compression target evidence. Broader oracle coverage remains pending. |
+| P1-04 | Improved substantially. Full story evidence stays in worker, step evidence requested on demand, full JSON/text serialization in worker, superseded requests coalesced. Compressed DNS question cap and aggregate transaction-key budget mark partial coverage. 20k-step selection max page task 63 ms (was 334 ms); JSON export no observed page long task (was 1,041 ms). Full worker peak memory still unverified. |
+| P1-05 | Partially remediated. Grouped protocol observation replay, ACK interval increase rule (same-direction comparison, >=4x and >=10 ms additive increase), raw window/payload rate charts, flow duration, additional French/Arabic UI text. Full multi-message application stream decoding, complete localization/glossary and associated external reviews remain open. Bounded pagination remains in place. |
+| P1-06 | Improved. Reproduced audit defects are now expected-correctness regressions. Reverse Ethernet addresses fixed; TShark comparisons include mixed blocks and lesson evidence offsets/bytes. Controlled Linux loopback lab recipe and CI integration prepared, pending hosted execution. Full normal/failure/odd matrix and real-wire result remain open. |
+| P2-01 | Corrected for reproduced cases. Mobile focus transfers to content and first TCP replay retains selected packet. Browser regression passes. |
+| P2-02 | Improved. README, changelog, security/contributing docs, proposed Apache-2.0 text, bundled dependency notices, pinned Actions, full-history Gitleaks and expanded browser platform matrix. Owner confirmation and hosted verification of new configuration remain pending. |
+
+Original audit artifacts are historical. The regression suite is now in tests/integration/audit-regressions.test.ts and tests/visual/remediation.spec.ts.
+
+**Release decision remains hold.** Local browser-preview artifact can be used for review. Do not publish a release until the pending gates are satisfied.
