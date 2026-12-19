@@ -4,8 +4,8 @@
   "type": "module",
   "packageManager": "pnpm@10.34.10",
   "scripts": {
-    "lint": "biome lint apps/web/src apps/web/preview.ts tests",
-    "typecheck": "tsc -p apps/web && tsc -p tests",
+    "lint": "biome lint apps/web/src apps/web/preview.ts packages tests",
+    "typecheck": "tsc -p apps/web && tsc -p packages && tsc -p tests",
     "test": "vitest run --dir tests/integration",
     "build": "pnpm --filter @remora/web build",
     "e2e": "playwright test -c tests/playwright.config.ts"
@@ -14,7 +14,9 @@
     "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
+    "fast-check": "4.8.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }
 }
+

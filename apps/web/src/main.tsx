@@ -1,7 +1,8 @@
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
+import { App } from "./App";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 
-createRoot(root).render(<main><h1>REMORA</h1></main>);
+createRoot(root).render(<App />);

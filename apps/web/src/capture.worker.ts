@@ -1,0 +1,135 @@
+import {
+	indexCapture,
+	type ByteSource,
+	type CaptureIndex,
+} from "../../../packages/capture";
+import { decode } from "../../../packages/protocols";
+import {
+	PAGE_SIZE,
+	type Request,
+	type Response,
+	type Row,
+} from "./capture-api";
+
+let source: ByteSource | undefined;
+let index: CaptureIndex | undefined;
+let job = 0;
+function send(message: Response, transfer: Transferable[] = []) {
+	self.postMessage(message, { transfer });
+}
+function fileSource(file: File): ByteSource {
+	let start = -1,
+		cache = new Uint8Array(0);
+	return {
+		size: file.size,
+		async read(offset, length) {
+			if (offset < start || offset + length > start + cache.length) {
+				start = offset;
+				cache = new Uint8Array(
+					await file
+						.slice(offset, offset + Math.max(length, 1024 * 1024))
+						.arrayBuffer(),
+				);
+			}
+			return cache.subarray(offset - start, offset - start + length);
+		},
+	};
+}
+async function handle(request: Request) {
+	if (request.kind === "open") {
+		job = request.job;
+		source = fileSource(request.file);
+		index = undefined;
+		const current = job;
+		const input = source;
+		index = await indexCapture(input, async (bytes, packets) => {
+			send({ job: current, kind: "progress", bytes, packets });
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		const protocols: Record<string, number> = {};
+		let first: bigint | null = null,
+			last: bigint | null = null,
+			warned = 0;
+		for (const frame of index.frames) {
+			const d = decode(
+				await input.read(frame.fileOffset, frame.capturedLength),
+				frame.linkType,
+			);
+			protocols[d.protocol] = (protocols[d.protocol] ?? 0) + 1;
+			if (d.warnings.length || frame.capturedLength < frame.originalLength)
+				warned++;
+			if (frame.timestampNs !== null) {
+				if (first === null || frame.timestampNs < first)
+					first = frame.timestampNs;
+				if (last === null || frame.timestampNs > last) last = frame.timestampNs;
+			}
+			if (frame.id % 1024 === 0)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+		const { frames, ...metadata } = index;
+		send({
+			job,
+			kind: "complete",
+			index: metadata,
+			count: frames.length,
+			protocols,
+			first,
+			last,
+			warned,
+		});
+	} else if (request.job === job && index && source) {
+		if (request.kind === "page") {
+			const rows: Row[] = [];
+			for (const frame of index.frames.slice(
+				request.start,
+				request.start + PAGE_SIZE,
+			)) {
+				const d = decode(
+					await source.read(frame.fileOffset, frame.capturedLength),
+					frame.linkType,
+				);
+				rows.push({
+					frame,
+					source: d.source,
+					destination: d.destination,
+					protocol: d.protocol,
+					warning:
+						d.warnings.length > 0 ||
+						frame.capturedLength < frame.originalLength,
+				});
+			}
+			send({ job, kind: "page", token: request.token, rows });
+		} else {
+			const frame = index.frames[request.id - 1];
+			if (!frame) throw new Error("Unknown packet ID");
+			const bytes = (
+				await source.read(frame.fileOffset, frame.capturedLength)
+			).slice();
+			send(
+				{
+					job,
+					kind: "detail",
+					token: request.token,
+					frame,
+					decoded: decode(bytes, frame.linkType),
+					bytes,
+				},
+				[bytes.buffer],
+			);
+		}
+	}
+}
+let queue = Promise.resolve();
+self.onmessage = (event: MessageEvent<Request>) => {
+	const request = event.data;
+	queue = queue
+		.then(() => handle(request))
+		.catch((error) => {
+			send({
+				job: request.job,
+				kind: "error",
+				message:
+					error instanceof Error ? error.message : "Capture processing failed",
+			});
+		});
+};

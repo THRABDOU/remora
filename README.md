@@ -16,7 +16,7 @@ pnpm exec playwright install --only-shell chromium
 pnpm e2e
 ```
 
-The production entry mounts the wordmark to exercise React, CSS and CSP. Capture handling starts in M1. See [progress](PROGRESS.md).
+Open a local pcap or pcapng in the production app to inspect packet fields and captured bytes. Currently supported are Ethernet, bounded VLAN stacks, IPv4/IPv6 and TCP/UDP. Fragmented IP, unknown link types and other protocols are reported with limitations. The worker enforces a 100 MiB input cap and bounded indexes; partial captures show warnings. See [progress](PROGRESS.md).
 
 ## Start with Codex
 Place this folder in a new REMORA repository. Provide Codex access to the NULLTRACE source (read-only). Paste START_PROMPT.md into Codex. Read AGENTS.md first; docs/01–05 define the product, engineering, visual system, roadmap and verification. references/ contains original static SVG design concepts. The original proposal is retained in docs/06-original-plan.md for context; newer specifications take precedence.
