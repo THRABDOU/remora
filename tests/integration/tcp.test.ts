@@ -166,3 +166,86 @@ test("split HTTP header is reassembled only across known contiguous bytes", asyn
 	);
 	expect(gap[0]?.application).toBeUndefined();
 });
+
+async function stream(parts: Buffer[], port = 80) {
+	const frames = handshake();
+	let seq = 101;
+	for (const part of parts) {
+		frames.push(tcpFrame(16, false, seq, 201, Uint8Array.from(part)));
+		seq += part.length;
+	}
+	const [flow] = await flowSet(frames);
+	if (!flow) throw Error("Missing flow");
+	for (const p of flow.packets)
+		if (p.tcp.destinationPort === 80) p.tcp.destinationPort = port;
+	return (
+		await reassemble(
+			flow,
+			async (p) => frames[p.packetId - 1]?.subarray(54) ?? new Uint8Array(),
+		)
+	)[0];
+}
+test("HTTP skips fixed and chunked bodies and retains later split evidence", async () => {
+	const fake = "GET /body HTTP/1.1\r\n\r\n";
+	for (const body of [
+		"Content-Length: " + fake.length + "\r\n\r\n" + fake,
+		"Transfer-Encoding: chunked\r\n\r\n" +
+			fake.length.toString(16) +
+			"\r\n" +
+			fake +
+			"\r\n0\r\nX-End: yes\r\n\r\n",
+	]) {
+		const r = await stream([
+			Buffer.from("POST / HTTP/1.1\r\n" + body + "GET /n"),
+			Buffer.from("ext HTTP/1.1\r\n\r\n"),
+		]);
+		const lines = r?.application?.fields.filter((f) => f.name === "Start line");
+		expect(lines?.map((f) => f.value)).toEqual([
+			"POST / HTTP/1.1",
+			"GET /next HTTP/1.1",
+		]);
+		expect(lines?.[1]?.evidence.map((e) => [e.packetId, e.byteOffset])).toEqual(
+			[
+				[4, 54 + body.length + 17],
+				[5, 54],
+			],
+		);
+	}
+});
+test("HTTP stops on ambiguous framing and limits message count", async () => {
+	const request = "GET / HTTP/1.1\r\n\r\n";
+	const r = await stream([
+		Buffer.from(
+			"POST / HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\n" +
+				request,
+		),
+	]);
+	expect(r?.warnings?.[0]).toContain("Ambiguous");
+	expect(r?.application?.fields.at(-1)?.message).toBe(1);
+	const capped = await stream([Buffer.from(request.repeat(65))]);
+	expect(capped?.application?.fields).toHaveLength(64);
+	expect(capped?.warnings?.[0]).toContain("budget");
+});
+test("multiple DNS messages and TLS records preserve complete fields before truncation", async () => {
+	const dns = Buffer.alloc(14);
+	dns[1] = 12;
+	const r = await stream(
+		[dns, Buffer.from([0, 12, 0, 42]), Buffer.alloc(10)],
+		53,
+	);
+	expect(
+		r?.application?.fields
+			.filter((f) => f.name === "Transaction ID")
+			.map((f) => f.value),
+	).toEqual(["0", "42"]);
+	const tls = await stream([
+		Buffer.from([23, 3, 3, 0, 1, 9, 23]),
+		Buffer.from([3, 3, 0, 2, 1, 2, 23]),
+	]);
+	expect(
+		tls?.application?.fields
+			.filter((f) => f.name === "Record length")
+			.map((f) => f.value),
+	).toEqual(["1", "2"]);
+	expect(tls?.warnings?.[0]).toContain("Incomplete");
+});

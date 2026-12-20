@@ -26,7 +26,7 @@ Open the loopback URL printed by Vite. Choose a local `.pcap` or `.pcapng` file,
 |---|---|
 | Capture | Classic pcap, pcapng EPB, SPB, legacy Packet Block and mixed-endian sections. Ethernet and bounded VLAN stacks. |
 | Decode | IPv4/IPv6, TCP/UDP, ARP, DNS, DHCP, ICMP/ICMPv6 neighbor discovery, visible TLS metadata, complete cleartext HTTP/1.1 headers. Unsupported link types and IP fragments produce warnings. |
-| TCP | Inferred epochs, handshake/closure/reset, ACK interval changes, candidate retransmission/reordering/duplicate ACK and zero window. Reassembly decodes an initial bounded contiguous prefix and links original byte ranges. |
+| TCP | Inferred epochs, handshake/closure/reset, ACK interval changes, candidate retransmission/reordering/duplicate ACK and zero window. Selected-flow reassembly links original bytes for up to 64 HTTP/1.1 messages, DNS messages or TLS records per direction in the first 128 KiB of SYN-aligned contiguous data. HTTP skips fixed-length and chunked bodies. Gaps, conflicting bytes, uncertain framing and evidence limits stop decoding. TLS handshake fragments across records are unsupported. |
 | Replay | Directional TCP lanes, capture-order timeline, scoped protocol observation replay, byte/bit evidence, local JSON/TXT/SVG/PNG exports. |
 | Limits | 100 MiB input, 500,000 frame index, bounded observations/reassembly/expansion. Analysis limits are reported. Advanced multi-message stream analysis and full localization remain incomplete. |
 | Platforms | Windows Chromium and offline browser workflow locally tested. Earlier revision passed Windows/Linux hosted checks. Desktop Tauri and native OS compatibility remain pending. |

@@ -1,6 +1,6 @@
 import type { Flow, Observation } from "../flows";
-import { inspectApplication } from "../protocols/application";
-import type { Decoded, Layer } from "../protocols";
+import { streamMessages } from "./messages";
+import type { Decoded } from "../protocols";
 import type { Evidence } from "../analyzers/tcp";
 export interface ReassembledDirection {
 	endpoint: string;
@@ -10,7 +10,12 @@ export interface ReassembledDirection {
 	limited: boolean;
 	application?: {
 		protocol: string;
-		fields: { name: string; value: string; evidence: Evidence[] }[];
+		fields: {
+			message: number;
+			name: string;
+			value: string;
+			evidence: Evidence[];
+		}[];
 	};
 	warnings?: string[];
 }
@@ -23,7 +28,10 @@ export async function reassemble(
 ): Promise<ReassembledDirection[]> {
 	let budget = LIMIT;
 	const summaries: ReassembledDirection[] = [];
-	for (const endpoint of flow.endpoints) {
+	const methods: string[] = [];
+	const endpoints = [...flow.endpoints];
+	if (flow.packets[0]?.from === endpoints[1]) endpoints.reverse();
+	for (const endpoint of endpoints) {
 		const packets = flow.packets.filter(
 			(p) => p.from === endpoint && p.tcp.declaredPayloadLength > 0,
 		);
@@ -95,98 +103,75 @@ export async function reassemble(
 				warnings: [],
 				vlan: [],
 			};
-			const layers: Layer[] = [];
+			if (contiguous < length)
+				summary.warnings = [
+					"Stream decoding stopped at a gap, conflict or the 128 KiB prefix limit.",
+				];
+			let remaining = 2048;
 			try {
-				inspectApplication(
+				for (const { layer, message } of streamMessages(
 					data.subarray(0, contiguous),
-					0,
-					contiguous,
-					"TCP",
 					[first.tcp.sourcePort, first.tcp.destinationPort],
-					(name) => {
-						const l: Layer = { name, fields: [] };
-						layers.push(l);
-						return (
-							name,
-							value,
-							byteOffset,
-							byteLength,
-							bitOffset,
-							bitLength,
-						) =>
-							l.fields.push({
-								name,
-								value: String(value),
-								byteOffset,
-								byteLength,
-								...(bitOffset === undefined ? {} : { bitOffset }),
-								...(bitLength === undefined ? {} : { bitLength }),
-							});
-					},
 					decoded,
-				);
-				if (layers.length) {
-					const fields: NonNullable<
-						ReassembledDirection["application"]
-					>["fields"] = [];
-					for (const layer of layers) {
-						for (const f of layer.fields) {
-							const evidence: Evidence[] = [];
-							let cursor = f.byteOffset,
-								stop = cursor + f.byteLength;
-							while (cursor < stop && evidence.length < 256) {
-								const ownerId = owner[cursor] ?? 0;
-								const range = ranges[ownerId - 1];
-								if (!range) break;
-								const offset = cursor - (range.start - min),
-									maxSize = Math.min(
-										stop - cursor,
-										range.p.tcp.payloadLength - offset,
-									);
-								let size = 1;
-								while (size < maxSize && owner[cursor + size] === ownerId)
-									size++;
-								evidence.push({
-									packetId: range.p.packetId,
-									field: f.name,
-									byteOffset: range.p.tcp.payloadOffset + offset,
-									byteLength: size,
-									...(f.bitLength === undefined
-										? {}
-										: {
-												bitOffset: Math.max(
-													0,
-													(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
-												),
-												bitLength: Math.max(
-													0,
-													Math.min(
-														size * 8,
-														(f.bitOffset ?? 0) +
-															f.bitLength -
-															(cursor - f.byteOffset) * 8,
-													) -
-														Math.max(
-															0,
-															(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
-														),
-												),
-											}),
-								});
-								cursor += size;
-							}
-							if (cursor === stop && evidence.length)
-								fields.push({ name: f.name, value: f.value, evidence });
-							else if (f.byteLength > 0)
-								summary.warnings = [
-									"Some reassembled fields exceeded the evidence-range budget.",
-								];
+					methods,
+				)) {
+					summary.application ??= { protocol: layer.name, fields: [] };
+					const fields = summary.application.fields;
+					for (const f of layer.fields) {
+						const evidence: Evidence[] = [];
+						let cursor = f.byteOffset,
+							stop = cursor + f.byteLength;
+						while (cursor < stop && evidence.length < 256) {
+							const ownerId = owner[cursor] ?? 0;
+							const range = ranges[ownerId - 1];
+							if (!range) break;
+							const offset = cursor - (range.start - min),
+								maxSize = Math.min(
+									stop - cursor,
+									range.p.tcp.payloadLength - offset,
+								);
+							let size = 1;
+							while (size < maxSize && owner[cursor + size] === ownerId) size++;
+							if (--remaining < 0)
+								throw Error("Stream evidence budget reached");
+							evidence.push({
+								packetId: range.p.packetId,
+								field: f.name,
+								byteOffset: range.p.tcp.payloadOffset + offset,
+								byteLength: size,
+								...(f.bitLength === undefined
+									? {}
+									: {
+											bitOffset: Math.max(
+												0,
+												(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
+											),
+											bitLength: Math.max(
+												0,
+												Math.min(
+													size * 8,
+													(f.bitOffset ?? 0) +
+														f.bitLength -
+														(cursor - f.byteOffset) * 8,
+												) -
+													Math.max(
+														0,
+														(f.bitOffset ?? 0) - (cursor - f.byteOffset) * 8,
+													),
+											),
+										}),
+							});
+							cursor += size;
 						}
+						if (cursor === stop && evidence.length)
+							fields.push({ message, name: f.name, value: f.value, evidence });
+						else if (f.byteLength > 0)
+							throw Error("Stream field exceeded the evidence budget");
 					}
-					summary.application = { protocol: layers[0]?.name ?? "TCP", fields };
 				}
 			} catch (e) {
 				summary.warnings = [
+					...(summary.warnings ?? []),
 					e instanceof Error ? e.message : "Unsupported reassembled message",
 				];
 			}

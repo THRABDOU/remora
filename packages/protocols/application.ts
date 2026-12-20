@@ -16,6 +16,7 @@ export function inspectApplication(
 	ports: [number, number],
 	layer: LayerFactory,
 	d: Decoded,
+	opaqueRecord = false,
 ) {
 	if (start >= end) return;
 	const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -241,6 +242,7 @@ export function inspectApplication(
 			f("Record length", n, start + 3, 2);
 			if (stop > end)
 				throw Error("TLS record spans segments or capture is truncated");
+			if (opaqueRecord) return;
 			if (type === 21 && n === 2) {
 				f("Visible alert level", u8(start + 5), start + 5, 1);
 				f("Visible alert description", u8(start + 6), start + 6, 1);

@@ -597,11 +597,15 @@ export function StoryView({
 					{r.application && (
 						<>
 							<h3>Reassembled {r.application.protocol} fields</h3>
-							{r.application.fields.map((f) => (
+							{r.application.fields.map((f, i) => (
 								<div
 									className="flow-row"
 									key={`${f.name}-${f.evidence[0]?.packetId}-${f.evidence[0]?.byteOffset}`}
 								>
+									{f.message > 1 &&
+										r.application?.fields[i - 1]?.message !== f.message && (
+											<span>Message {f.message}</span>
+										)}
 									<strong>
 										{f.name}: {f.value}
 									</strong>
