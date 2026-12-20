@@ -1,0 +1,16 @@
+[package]
+name = "remora"
+version = "0.9.0-dev.1"
+edition = "2021"
+publish = false
+description = "Local packet capture explorer"
+default-run = "remora"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

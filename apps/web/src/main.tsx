@@ -9,6 +9,7 @@ createRoot(root).render(<App />);
 
 if (
 	import.meta.env.PROD &&
+	import.meta.env.MODE !== "desktop" &&
 	"serviceWorker" in navigator &&
 	(location.protocol === "https:" ||
 		location.hostname === "127.0.0.1" ||

@@ -1,0 +1,53 @@
+name: Desktop previews
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundle: nsis
+            artifact: nsis/*.exe
+          - os: ubuntu-24.04
+            bundle: deb
+            artifact: deb/*.deb
+          - os: macos-latest
+            bundle: dmg
+            artifact: dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+      - run: rustup override set 1.100.1
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm desktop:assets
+      - if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - if: runner.os == 'Linux'
+        run: pnpm desktop:e2e
+      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+      - run: pnpm desktop:test
+      - run: pnpm desktop:build --bundles ${{ matrix.bundle }} --ci -- --locked
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: remora-preview-${{ matrix.os }}
+          path: apps/desktop/src-tauri/target/release/bundle/${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 7

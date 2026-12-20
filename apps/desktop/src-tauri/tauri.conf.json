@@ -1,0 +1,73 @@
+{
+  "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "REMORA",
+  "version": "0.9.0-dev.1",
+  "identifier": "io.github.thrabdou.remora",
+  "build": {
+    "beforeBuildCommand": "pnpm --dir ../.. desktop:assets",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "REMORA",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 510,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "capture-window",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-begin-capture",
+            "allow-read-chunk",
+            "allow-close-capture"
+          ]
+        }
+      ],
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; worker-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "pcap"
+        ],
+        "name": "PCAP packet capture",
+        "role": "Viewer",
+        "mimeType": "application/vnd.tcpdump.pcap"
+      },
+      {
+        "ext": [
+          "pcapng"
+        ],
+        "name": "PCAPNG packet capture",
+        "role": "Viewer",
+        "mimeType": "application/x-pcapng"
+      }
+    ],
+    "useLocalToolsDir": true
+  }
+}

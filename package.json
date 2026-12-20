@@ -8,12 +8,17 @@
     "typecheck": "tsc -p apps/web && tsc -p packages && tsc -p tests",
     "test": "vitest run --dir tests/integration",
     "build": "pnpm --filter @remora/web build",
-    "e2e": "playwright test -c tests/playwright.config.ts"
+    "e2e": "playwright test -c tests/playwright.config.ts",
+    "desktop:assets": "pnpm --filter @remora/web exec vite build --mode desktop --base ./ --outDir ../desktop/dist --emptyOutDir && node apps/desktop/prepare.mjs",
+    "desktop:build": "cd apps/desktop && tauri build",
+    "desktop:test": "cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features custom-protocol",
+    "desktop:e2e": "playwright test -c tests/desktop.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.66.1",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "24.19.5",
     "fast-check": "4.8.0",
     "typescript": "6.0.3",

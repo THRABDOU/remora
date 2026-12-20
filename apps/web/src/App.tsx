@@ -1,3 +1,4 @@
+import { watchCaptures } from "./desktop";
 import { localizeMessage, displayFieldValue } from "./messages";
 
 import { fieldHelp, fieldLabel } from "../../../packages/localization/glossary";
@@ -102,6 +103,9 @@ export function App() {
 	const [lesson, setLesson] = useState<LessonId>("tcp");
 	const lessonTarget = useRef<string | undefined>(undefined);
 	const initialLessonOpen = useRef(openLesson);
+	const desktop = useRef<ReturnType<typeof watchCaptures> | undefined>(
+		undefined,
+	);
 	const picker = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(""),
 		[size, setSize] = useState(0);
@@ -109,6 +113,28 @@ export function App() {
 		[loading, setLoading] = useState(false);
 	const [progress, setProgress] = useState(0),
 		[complete, setComplete] = useState<Complete>();
+	const nativeHandlers = useRef({
+		start(fileName: string, bytes: number) {
+			clear("Indexing capture", true);
+			setName(fileName);
+			setSize(bytes);
+			setLoading(true);
+		},
+		progress: setProgress,
+		open: (file: File) => open(file),
+		error(message: string) {
+			clear(message, true);
+			setError(true);
+		},
+	});
+
+	useEffect(() => {
+		if (import.meta.env.MODE !== "desktop") return;
+		const connection = watchCaptures(nativeHandlers.current);
+		desktop.current = connection;
+		return () => connection.dispose();
+	}, []);
+
 	const [rows, setRows] = useState<Row[]>([]),
 		[page, setPage] = useState(0),
 		[detail, setDetail] = useState<Detail>();
@@ -213,7 +239,8 @@ export function App() {
 		setTab("Replay");
 		post({ job: job.current, kind: "story", id, token: ++storyToken.current });
 	}
-	function clear(message = "Ready") {
+	function clear(message = "Ready", nativeTransfer = false) {
+		if (!nativeTransfer) desktop.current?.cancel();
 		setPreviewField(undefined);
 		setDrag(false);
 		openLessonDrawer.current = false;
@@ -488,7 +515,7 @@ export function App() {
 	);
 	if (flowSort) visibleFlows.sort((a, b) => b.count - a.count);
 	const bytes = detail?.bytes.subarray(bytePage * 256, (bytePage + 1) * 256);
-	const isHome = !name && tab !== "Lab";
+	const isHome = !name && !error && tab !== "Lab";
 	const hasEvidence =
 		!!complete?.count && !["Lab", "Terminal", "Settings"].includes(tab);
 	const selectedLayer =
