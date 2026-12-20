@@ -1,3 +1,4 @@
+import { fieldHelp } from "../../../packages/localization/glossary";
 import {
 	BookOpen,
 	FolderOpen,
@@ -347,7 +348,7 @@ export function App() {
 		};
 		post({ job: current, kind: "open", file });
 	}
-	function openLesson(id: LessonId, inspect: boolean) {
+	function openLesson(id: LessonId, inspect: boolean, targetField?: string) {
 		const lessonInfo = lessons[language][id];
 		open(
 			new File(
@@ -355,7 +356,7 @@ export function App() {
 				`Synthetic ${id.toUpperCase()} lesson.pcap`,
 			),
 			inspect
-				? { packet: lessonInfo.packet, field: lessonInfo.field }
+				? { packet: lessonInfo.packet, field: targetField ?? lessonInfo.field }
 				: undefined,
 		);
 	}
@@ -474,6 +475,12 @@ export function App() {
 	const isHome = !name && tab !== "Lab";
 	const hasEvidence =
 		!!complete?.count && !["Lab", "Terminal", "Settings"].includes(tab);
+	const selectedLayer =
+		field && detail?.decoded.layers.find((l) => l.fields.includes(field));
+	const help =
+		selectedLayer &&
+		field &&
+		fieldHelp(selectedLayer.name, field.name, language);
 	const evidencePanel = (
 		<aside className="inspector">
 			<div className="evidence-title">
@@ -485,7 +492,7 @@ export function App() {
 				{compact && (
 					<button
 						type="button"
-						aria-label="Close evidence"
+						aria-label={translate(language, "Close evidence")}
 						onClick={() => drawer.current?.close()}
 					>
 						<X />
@@ -497,8 +504,9 @@ export function App() {
 					<p className="technical metadata">
 						#{detail.frame.id} · {time(detail.frame.timestampNs)}
 						<br />
-						IF {detail.frame.interfaceId} · Offset {detail.frame.fileOffset} ·{" "}
-						{detail.frame.capturedLength}/{detail.frame.originalLength} B
+						IF {detail.frame.interfaceId} · {translate(language, "Offset")}{" "}
+						{detail.frame.fileOffset} · {detail.frame.capturedLength}/
+						{detail.frame.originalLength} B
 					</p>
 					{detail.frame.capturedLength < detail.frame.originalLength && (
 						<p role="status">{translate(language, "Truncated frame")}</p>
@@ -520,7 +528,9 @@ export function App() {
 							<summary>
 								<ChevronRight />
 								{l.name}
-								<small>{l.fields.length} fields</small>
+								<small>
+									{l.fields.length} {translate(language, "fields")}
+								</small>
 							</summary>
 							{l.fields.map((f) => (
 								<button
@@ -544,7 +554,8 @@ export function App() {
 						<div className="field-readout" dir="ltr">
 							<b>{field.name}</b>
 							<span>
-								{field.byteLength === 1 ? "Byte" : "Bytes"} {field.byteOffset}
+								{translate(language, field.byteLength === 1 ? "Byte" : "Bytes")}{" "}
+								{field.byteOffset}
 								{field.byteLength > 1 &&
 									`–${field.byteOffset + field.byteLength - 1}`}
 							</span>
@@ -560,7 +571,13 @@ export function App() {
 							</code>
 						</div>
 					)}
+					{help && (
+						<p className="field-help">
+							<strong>{help.label}</strong> {help.description}
+						</p>
+					)}
 					<BitInspector
+						language={language}
 						bytes={detail.bytes}
 						field={field}
 						onSelect={(offset, bit) => {
@@ -578,7 +595,8 @@ export function App() {
 						}}
 					/>
 					<h3>
-						Captured bytes <small>{detail.bytes.length} B</small>
+						{translate(language, "Captured bytes")}{" "}
+						<small>{detail.bytes.length} B</small>
 					</h3>
 					{detail.bytes.length > 256 && (
 						<div className="pagination">
@@ -589,7 +607,9 @@ export function App() {
 							>
 								{translate(language, "Previous")}
 							</button>
-							<span>Offset {bytePage * 256}</span>
+							<span>
+								{translate(language, "Offset")} {bytePage * 256}
+							</span>
 							<button
 								type="button"
 								disabled={(bytePage + 1) * 256 >= detail.bytes.length}
@@ -619,7 +639,7 @@ export function App() {
 										}
 										className={selected ? "active" : ""}
 										aria-pressed={!!selected}
-										aria-label={`Byte ${offset}: ${b.toString(16).padStart(2, "0")}`}
+										aria-label={`${translate(language, "Byte")} ${offset}: ${b.toString(16).padStart(2, "0")}`}
 										onClick={() =>
 											setField(
 												detail.decoded.layers
@@ -1318,7 +1338,7 @@ export function App() {
 					{hasEvidence &&
 						(compact ? (
 							<dialog
-								aria-label="Packet evidence"
+								aria-label={translate(language, "Packet evidence")}
 								ref={drawer}
 								onClose={() => {
 									(opener.current?.isConnected

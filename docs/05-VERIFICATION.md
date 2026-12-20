@@ -11,7 +11,7 @@ README quick start, architecture, protocol support matrix, known limits, privacy
 
 ## Remediation verification status
 
-The private repository CI at a6044a6 completed successfully (Windows/Linux core verification, Linux Chromium, dependency audit, differential and secret scan). Changed workflow configuration includes macOS/Windows/Linux Chromium, pinned action commits, a full-history secret scan, controlled Linux loopback lab and browser preview artifact. These changed jobs require an authorized push to run.
+[Hosted CI](https://github.com/THRABDOU/remora/actions/runs/50641694795) passed at a1798cd on Windows, Linux and macOS. The secret scan and all 14 TShark checks passed. The controlled Linux loopback exchange captured 12 packets with zero kernel drops. This verifies one HTTP exchange. The wider protocol fixture matrix remains open.
 
 The local production build includes an application-shell service worker and manifest. Chromium has successfully reloaded offline, analyzed a bundled sample and opened a local file offline. Only enumerated build files are cached, with versioned cache names and old versions retired on activation. Native Tauri, standalone install UI across browser engines and native file associations are unverified. Native implementation/build requires Rust and platform SDKs; neither Rust nor MSVC is available on the local machine. TShark lacks Npcap for local wire captures; the CI lab script uses only a controlled loopback HTTP exchange.
 

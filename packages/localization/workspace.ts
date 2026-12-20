@@ -1,5 +1,13 @@
 export const workspaceText = {
 	fr: {
+		"Close evidence": "Fermer les preuves",
+		fields: "champs",
+		Offset: "Décalage",
+		Byte: "Octet",
+		"Bit field": "Champ de bits",
+		"32-bit word · offset": "Mot de 32 bits · décalage",
+		bit: "bit",
+		value: "valeur",
 		"Capture overview": "Vue d’ensemble de la capture",
 		"Packet evidence": "Preuves du paquet",
 		"Capture details": "Détails de la capture",
@@ -58,6 +66,14 @@ export const workspaceText = {
 		"Glossary / Explanation": "Glossaire / Explication",
 	},
 	ar: {
+		"Close evidence": "إغلاق الأدلة",
+		fields: "حقول",
+		Offset: "الإزاحة",
+		Byte: "بايت",
+		"Bit field": "حقل البتات",
+		"32-bit word · offset": "كلمة من 32 بت · الإزاحة",
+		bit: "بت",
+		value: "القيمة",
 		"Capture overview": "نظرة عامة على التسجيل",
 		"Packet evidence": "أدلة الحزمة",
 		"Capture details": "تفاصيل التسجيل",

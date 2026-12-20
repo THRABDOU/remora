@@ -907,6 +907,22 @@
 		width: 100%;
 		margin: 6px 0 16px;
 	}
+	.lesson-terms dd {
+		margin: 6px 0 16px;
+		line-height: 1.5;
+	}
+	.lesson-terms button {
+		white-space: normal;
+		text-align: start;
+	}
+	.field-help {
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	.field-help strong {
+		color: var(--accent-bright);
+		display: block;
+	}
 	.lab fieldset {
 		padding: 16px;
 		border: 1px solid var(--edge);
@@ -1452,6 +1468,8 @@
 		.lab input,
 		.lab select,
 		.lab details,
+		.lab > label,
+		.lab [role="status"],
 		.lab fieldset {
 			display: none;
 		}

@@ -1,3 +1,4 @@
+import { fieldHelp, glossary } from "../../packages/localization/glossary";
 import { expect, test } from "vitest";
 import { lessonCapture, lessonIds } from "../../samples/normal/lessons";
 import { indexCapture, memorySource } from "../../packages/capture";
@@ -21,6 +22,17 @@ test.each(lessonIds)(
 			.flatMap((l) => l.fields)
 			.find((f) => f.name === lesson.field);
 		expect(field).toBeDefined();
+		const layer = d.layers.find((l) => l.name === id.toUpperCase());
+		expect(glossary[id].map((t) => t.field)).toContain(lesson.field);
+		for (const term of glossary[id]) {
+			const target = layer?.fields.find((f) => f.name === term.field);
+			expect(target?.byteLength, term.field).toBeGreaterThan(0);
+			for (const lang of ["en", "fr", "ar"] as const) {
+				const help = fieldHelp(id.toUpperCase(), term.field, lang);
+				expect(help?.description.length).toBeGreaterThan(10);
+				expect(help?.label).toBeTruthy();
+			}
+		}
 		expect(lessons.fr[id].answer).toBe(lesson.answer);
 		expect(lessons.ar[id].packet).toBe(lesson.packet);
 	},

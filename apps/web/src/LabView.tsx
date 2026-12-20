@@ -1,3 +1,4 @@
+import { glossary } from "../../../packages/localization/glossary";
 import { useState } from "react";
 import { lessonIds, type LessonId } from "../../../samples/normal/lessons";
 import { lessons, type Language } from "../../../packages/localization/lessons";
@@ -11,7 +12,7 @@ export function LabView({
 	language: Language;
 	id: LessonId;
 	setId: (id: LessonId) => void;
-	open: (id: LessonId, inspect: boolean) => void;
+	open: (id: LessonId, inspect: boolean, field?: string) => void;
 }) {
 	const lesson = lessons[language][id],
 		t = (key: string) => translate(language, `lab.${key}`);
@@ -95,9 +96,36 @@ export function LabView({
 			</label>
 			<details>
 				<summary>{translate(language, "Glossary / Explanation")}</summary>
+				<dl className="lesson-terms">
+					{glossary[id].map((term) => (
+						<div key={term.field}>
+							<dt>
+								<button
+									type="button"
+									onClick={() => open(id, true, term.field)}
+								>
+									{term[language].label} · {translate(language, "Packet")} #
+									{lesson.packet}
+								</button>
+							</dt>
+							<dd>{term[language].description}</dd>
+						</div>
+					))}
+				</dl>
 				<p>{lesson.explanation}</p>
 			</details>
-			<p className="print-explanation">{lesson.explanation}</p>
+			<div className="print-explanation">
+				<p>{lesson.question}</p>
+				<p>
+					<strong>{lesson.options[lesson.answer]}</strong>
+				</p>
+				<p>{lesson.explanation}</p>
+				{glossary[id].map((term) => (
+					<p key={term.field}>
+						<strong>{term[language].label}</strong> {term[language].description}
+					</p>
+				))}
+			</div>
 		</section>
 	);
 }
