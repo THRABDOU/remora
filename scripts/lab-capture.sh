@@ -31,4 +31,4 @@ cat "$lab/capture.log"
 if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then exit "$status"; fi
 test -s "$output"
 test -r "$output"
-tshark -n -r "$output" -T fields -e frame.number -e tcp.flags
+tshark -n -r - <"$output" -T fields -e frame.number -e tcp.flags
