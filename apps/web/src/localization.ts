@@ -1,3 +1,4 @@
+import { interfaceText } from "../../../packages/localization/interface";
 import { workspaceText } from "../../../packages/localization/workspace";
 import i18next from "i18next";
 import { labText, type Language } from "../../../packages/localization/lessons";
@@ -103,4 +104,7 @@ export const translate = (
 	lang: Language,
 	key: string,
 	params?: Record<string, string | number>,
-) => String(i18next.getFixedT(lang)(key, params ?? {}));
+) =>
+	lang !== "en" && Object.hasOwn(interfaceText, key)
+		? (interfaceText[key]?.[lang] ?? key)
+		: String(i18next.getFixedT(lang)(key, params ?? {}));

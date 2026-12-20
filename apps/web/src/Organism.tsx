@@ -1,3 +1,5 @@
+import { translate } from "./localization";
+import type { Language } from "../../../packages/localization/lessons";
 import { useEffect, useRef } from "react";
 
 type Pen = CanvasRenderingContext2D;
@@ -307,10 +309,12 @@ function asciiRenderer() {
 }
 
 export function Organism({
+	language,
 	ascii = false,
 	paused = false,
 	progress,
 }: {
+	language: Language;
 	ascii?: boolean;
 	paused?: boolean;
 	progress?: number | undefined;
@@ -397,7 +401,9 @@ export function Organism({
 			height="300"
 			role="img"
 			aria-label={
-				ascii ? "ASCII remora" : "Wireframe remora with a dorsal suction disc"
+				ascii
+					? translate(language, "ASCII remora")
+					: translate(language, "Wireframe remora with a dorsal suction disc")
 			}
 		/>
 	);

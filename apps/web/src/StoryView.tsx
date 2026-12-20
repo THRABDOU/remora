@@ -1,3 +1,5 @@
+import { localizeMessage, displayFieldValue } from "./messages";
+import { fieldLabel } from "../../../packages/localization/glossary";
 import {
 	ArrowDownToLine,
 	Monitor,
@@ -168,7 +170,7 @@ export function StoryView({
 									: exportStory(story, format, step)
 							}
 						>
-							Save {format.toUpperCase()}
+							{translate(language, "Save")} {format.toUpperCase()}
 						</button>
 					))}
 				</details>
@@ -190,10 +192,10 @@ export function StoryView({
 										<span>
 											<b>
 												{!client
-													? `Endpoint ${i ? "B" : "A"}`
+													? `${t("Endpoint")} ${i ? "B" : "A"}`
 													: client === actor
-														? "Client"
-														: "Server"}
+														? translate(language, "Client")
+														: translate(language, "Server")}
 											</b>
 											{actor}
 										</span>
@@ -208,7 +210,7 @@ export function StoryView({
 								const finding = marked.has(id);
 								const stamp =
 									event.timestampNs === null
-										? "Untimed"
+										? translate(language, "Untimed")
 										: origin == null
 											? `${event.timestampNs} ns`
 											: (event.timestampNs >= origin ? "+" : "") +
@@ -241,8 +243,9 @@ export function StoryView({
 										<span className="stamp">{stamp}</span>
 										<span className="sr">
 											{" "}
-											{event.source} to {event.destination}
-											{finding ? ", finding" : ""}
+											{event.source} {translate(language, "to")}{" "}
+											{event.destination}
+											{finding ? `, ${t("finding")}` : ""}
 										</span>
 									</button>
 								);
@@ -367,7 +370,7 @@ export function StoryView({
 							</svg>
 							<input
 								dir="ltr"
-								aria-label="Story step"
+								aria-label={translate(language, "Story step")}
 								aria-valuetext={
 									active
 										? `Packet ${active.packetIds[0]}, ${active.flags}`
@@ -384,11 +387,13 @@ export function StoryView({
 					<div className="explain">
 						<div className="narration" aria-live="polite">
 							<span className="eyebrow">
-								<ScanLine /> Packet #{active.packetIds[0]}
+								<ScanLine /> {translate(language, "Packet")} #
+								{active.packetIds[0]}
 							</span>
 							<h3>{describe(active)}</h3>
 							<p>
-								{t(active.stateAfter)} · {active.confidence} confidence
+								{t(active.stateAfter)} ·{" "}
+								{translate(language, `${active.confidence} confidence`)}
 							</p>
 						</div>
 						{fish && (
@@ -397,7 +402,11 @@ export function StoryView({
 								dir="ltr"
 								data-reverse={active.source === story.actors[0]}
 							>
-								<Organism ascii={ascii} paused={paused || !playing} />
+								<Organism
+									language={language}
+									ascii={ascii}
+									paused={paused || !playing}
+								/>
 							</div>
 						)}
 						<div className="references">
@@ -407,14 +416,15 @@ export function StoryView({
 									key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 									onClick={() => inspect(e.packetId, e)}
 								>
-									#{e.packetId} {e.field}
+									#{e.packetId} {fieldLabel(e.field, language)}
 								</button>
 							))}
 						</div>
 						<div className="technical">
-							Evidence {active.packetIds.map((id) => `#${id}`).join(", ")} ·{" "}
+							{translate(language, "Evidence")}{" "}
+							{active.packetIds.map((id) => `#${id}`).join(", ")} ·{" "}
 							{active.timestampNs === null
-								? "Untimed"
+								? translate(language, "Untimed")
 								: `${active.timestampNs} ns`}
 						</div>
 					</div>
@@ -422,7 +432,8 @@ export function StoryView({
 			)}
 			<details className="transcript">
 				<summary>
-					{t("Story transcript")} · {story.steps.length} steps
+					{t("Story transcript")} · {story.steps.length}{" "}
+					{translate(language, "steps")}
 				</summary>
 				<div className="pagination">
 					<button
@@ -430,7 +441,7 @@ export function StoryView({
 						disabled={transcriptPage === 0}
 						onClick={() => setTranscriptPage(transcriptPage - 100)}
 					>
-						Previous
+						{translate(language, "Previous")}
 					</button>
 					<span>
 						{transcriptPage + 1}–
@@ -441,7 +452,7 @@ export function StoryView({
 						disabled={transcriptPage + 100 >= story.steps.length}
 						onClick={() => setTranscriptPage(transcriptPage + 100)}
 					>
-						Next
+						{translate(language, "Next")}
 					</button>
 				</div>
 				{story.steps.slice(transcriptPage, transcriptPage + 100).map((s, i) => (
@@ -455,7 +466,9 @@ export function StoryView({
 						</button>{" "}
 						<bdi dir="ltr">
 							{s.source} → {s.destination} · {s.flags} ·{" "}
-							{s.timestampNs === null ? "Untimed" : `${s.timestampNs} ns`}
+							{s.timestampNs === null
+								? translate(language, "Untimed")
+								: `${s.timestampNs} ns`}
 						</bdi>{" "}
 						{describe(s)}
 					</p>
@@ -464,16 +477,23 @@ export function StoryView({
 			<details>
 				<summary>{t("Observed TCP window and payload")}</summary>
 				<p className="technical">
-					Raw advertised window (unscaled) and captured payload bytes for up to
-					50 steps near the selected packet.
+					{translate(
+						language,
+						"Raw advertised window (unscaled) and captured payload bytes for up to 50 steps near the selected packet.",
+					)}
 				</p>
 				<div className="panel">
 					<SeriesPlot
-						label="Advertised window (raw bytes)"
+						language={language}
+						label={translate(language, "Advertised window (raw bytes)")}
 						values={chartSteps.map((s) => Number(s.messageParams.window ?? 0))}
 					/>
 					<SeriesPlot
-						label="Captured payload rate per next observed interval (B/s)"
+						language={language}
+						label={translate(
+							language,
+							"Captured payload rate per next observed interval (B/s)",
+						)}
 						values={chartSteps.map((s, i) => {
 							const next = chartSteps[i + 1]?.timestampNs;
 							return s.timestampNs != null &&
@@ -513,7 +533,9 @@ export function StoryView({
 					</table>
 				</div>
 			</details>
-			<h3>Findings ({story.findingCount})</h3>
+			<h3>
+				{translate(language, "Findings")} ({story.findingCount})
+			</h3>
 			{!story.findingCount && (
 				<p>{t("No findings from the current TCP rules.")}</p>
 			)}
@@ -523,10 +545,16 @@ export function StoryView({
 						{language === "en" || !f.messageKey ? f.message : t(f.messageKey)}
 					</strong>
 					<p>
-						{f.severity} · {f.confidence} confidence
+						{translate(language, f.severity)} ·{" "}
+						{translate(language, `${f.confidence} confidence`)}
 					</p>
 					{f.alternatives.length > 0 && (
-						<p>Possible explanations: {f.alternatives.join(", ")}</p>
+						<p>
+							{translate(language, "Possible explanations")}:{" "}
+							{f.alternatives
+								.map((v) => localizeMessage(language, v))
+								.join(", ")}
+						</p>
 					)}
 					{f.evidence.map((e) => (
 						<button
@@ -534,24 +562,34 @@ export function StoryView({
 							key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 							onClick={() => inspect(e.packetId, e)}
 						>
-							#{e.packetId} {e.field}
+							#{e.packetId} {fieldLabel(e.field, language)}
 						</button>
 					))}
 				</article>
 			))}
-			{story.findingCount > 100 && <p>Showing first 100 findings.</p>}
+			{story.findingCount > 100 && (
+				<p>{translate(language, "Showing first 100 findings.")}</p>
+			)}
 
 			{story.rttSamples.length > 0 && (
 				<>
-					<h3>Matched acknowledgment intervals ({story.rttCount})</h3>
+					<h3>
+						{translate(language, "Matched acknowledgment intervals")} (
+						{story.rttCount})
+					</h3>
 					<div className="panel technical">
 						<svg
 							role="img"
-							aria-label="First fifty matched ACK intervals, relative bar heights"
+							aria-label={translate(
+								language,
+								"First fifty matched ACK intervals, relative bar heights",
+							)}
 							viewBox="0 0 500 90"
 							width="100%"
 						>
-							<title>Matched acknowledgment intervals</title>
+							<title>
+								{translate(language, "Matched acknowledgment intervals")}
+							</title>
 							{story.rttSamples.map((s, i) => {
 								const max = Math.max(
 									1,
@@ -587,16 +625,21 @@ export function StoryView({
 			{story.reassembly?.map((r) => (
 				<section key={r.endpoint}>
 					<p>
-						{r.endpoint} · {r.observedBytes} observed payload bytes,{" "}
-						{r.missingBytes} missing within indexed span, {r.conflictingBytes}{" "}
-						conflicting positions{r.limited ? " · Reassembly limited" : ""}
+						{r.endpoint} · {r.observedBytes}{" "}
+						{translate(language, "observed payload bytes")}, {r.missingBytes}{" "}
+						{translate(language, "missing within indexed span")},{" "}
+						{r.conflictingBytes} {translate(language, "conflicting positions")}
+						{r.limited ? ` · ${t("Reassembly limited")}` : ""}
 					</p>
 					{r.warnings?.map((w) => (
-						<p key={w}>{w}</p>
+						<p key={w}>{localizeMessage(language, w)}</p>
 					))}
 					{r.application && (
 						<>
-							<h3>Reassembled {r.application.protocol} fields</h3>
+							<h3>
+								{translate(language, "Reassembled")} {r.application.protocol}{" "}
+								{translate(language, "fields")}
+							</h3>
 							{r.application.fields.map((f, i) => (
 								<div
 									className="flow-row"
@@ -604,10 +647,13 @@ export function StoryView({
 								>
 									{f.message > 1 &&
 										r.application?.fields[i - 1]?.message !== f.message && (
-											<span>Message {f.message}</span>
+											<span>
+												{translate(language, "Message")} {f.message}
+											</span>
 										)}
 									<strong>
-										{f.name}: {f.value}
+										{fieldLabel(f.name, language, r.application?.protocol)}:{" "}
+										{displayFieldValue(language, f.name, f.value)}
 									</strong>
 									<div>
 										{f.evidence.map((e) => (
@@ -616,8 +662,8 @@ export function StoryView({
 												key={`${e.packetId}-${e.byteOffset}`}
 												onClick={() => inspect(e.packetId, e)}
 											>
-												#{e.packetId} bytes {e.byteOffset}–
-												{e.byteOffset + e.byteLength - 1}
+												#{e.packetId} {translate(language, "bytes")}{" "}
+												{e.byteOffset}–{e.byteOffset + e.byteLength - 1}
 											</button>
 										))}
 									</div>
@@ -630,7 +676,7 @@ export function StoryView({
 			<h3>{t("Limitations")}</h3>
 			<ul>
 				{story.limitations.map((l) => (
-					<li key={l}>{l}</li>
+					<li key={l}>{localizeMessage(language, l)}</li>
 				))}
 			</ul>
 		</>
@@ -638,9 +684,11 @@ export function StoryView({
 }
 
 function SeriesPlot({
+	language,
 	label,
 	values,
 }: {
+	language: Language;
 	label: string;
 	values: (number | null)[];
 }) {
@@ -648,7 +696,8 @@ function SeriesPlot({
 	return (
 		<div className="technical">
 			<p>
-				{label} · scale 0–{Math.round(max).toLocaleString("en-US")}
+				{label} · {translate(language, "scale")} 0–
+				{Math.round(max).toLocaleString("en-US")}
 			</p>
 			<svg role="img" aria-label={label} viewBox="0 0 500 65" width="100%">
 				<title>{label}</title>

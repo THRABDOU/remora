@@ -33,7 +33,7 @@ Open the loopback URL printed by Vite. Choose a local `.pcap` or `.pcapng` file,
 
 Findings describe observations and qualified inferences. Captures may omit traffic. TLS encrypted content remains opaque. Link-layer topology displays observed communication only. Local exports may contain sensitive addresses and payload evidence.
 
-The Lab has five deterministic synthetic captures and quizzes with teacher links to bundled samples. Open the glossary to jump from a term to the corresponding packet bytes. The 15 field definitions and printable lesson explanations are available in English, French and Arabic. Some interface and diagnostic text remains in English. External learner, fluent-reader and manual screen-reader validation remain pending.
+The Lab includes five synthetic captures and quizzes. Teacher links preserve the language and reopen the bundled answer packet. Select a glossary term to see the corresponding bytes, or select a field in the inspector for its definition. English, French and Arabic are available for all five lessons, printable explanations and 88 field definitions. Protocol identifiers, command syntax, raw packet data and machine-readable exports preserve their original form. See the [M6 review guide](docs/M6-REVIEW.md) for learner, language and accessibility checks.
 
 ## Verify
 

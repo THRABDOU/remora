@@ -1,13 +1,23 @@
+import { translate } from "./localization";
+import type { Language } from "../../../packages/localization/lessons";
 import { useState } from "react";
-export function Terminal({ run }: { run: (command: string) => string }) {
+export function Terminal({
+	language,
+	run,
+}: {
+	language: Language;
+	run: (command: string) => string;
+}) {
 	const [command, setCommand] = useState(""),
 		[history, setHistory] = useState<string[]>([]);
 	return (
 		<>
-			<h2>Terminal</h2>
+			<h2>{translate(language, "Terminal")}</h2>
 			<p>
-				Registered REMORA commands. Type help for available actions. Story
-				exports may contain sensitive addresses and evidence.
+				{translate(
+					language,
+					"Registered REMORA commands. Type help for available actions. Story exports may contain sensitive addresses and evidence.",
+				)}
 			</p>
 			<pre className="terminal-log" aria-live="polite">
 				{history.join("\n\n")}
@@ -25,15 +35,16 @@ export function Terminal({ run }: { run: (command: string) => string }) {
 				}}
 			>
 				<label>
-					Command{" "}
+					{translate(language, "Command")}{" "}
 					<input
+						dir="ltr"
 						autoComplete="off"
 						value={command}
 						onChange={(e) => setCommand(e.target.value)}
 						maxLength={300}
 					/>
 				</label>
-				<button type="submit">Run</button>
+				<button type="submit">{translate(language, "Run")}</button>
 			</form>
 		</>
 	);

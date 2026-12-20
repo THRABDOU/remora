@@ -18,6 +18,13 @@ test.each(lessonIds)(
 			f.linkType,
 		);
 		expect(d.warnings).toEqual([]);
+		for (const layer of d.layers)
+			for (const f of layer.fields)
+				for (const lang of ["en", "fr", "ar"] as const)
+					expect(
+						fieldHelp(layer.name, f.name, lang),
+						layer.name + " " + f.name,
+					).toBeDefined();
 		const field = d.layers
 			.flatMap((l) => l.fields)
 			.find((f) => f.name === lesson.field);

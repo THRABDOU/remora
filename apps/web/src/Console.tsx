@@ -1,3 +1,4 @@
+import { localizeMessage } from "./messages";
 import {
 	Activity,
 	ArrowLeftRight,
@@ -56,11 +57,13 @@ export function LanguagePicker({
 	);
 }
 export function MotionTools({
+	language,
 	paused,
 	ascii,
 	toggle,
 	setPaused,
 }: {
+	language: Language;
 	paused: boolean;
 	ascii: boolean;
 	toggle: () => void;
@@ -74,7 +77,7 @@ export function MotionTools({
 				aria-pressed={!ascii}
 				onClick={() => ascii && toggle()}
 			>
-				Wireframe
+				{translate(language, "Wireframe")}
 			</button>
 			<button
 				type="button"
@@ -86,8 +89,16 @@ export function MotionTools({
 			<button
 				type="button"
 				className="pause"
-				aria-label={paused ? "Resume motion" : "Pause motion"}
-				title={paused ? "Resume motion" : "Pause motion"}
+				aria-label={
+					paused
+						? translate(language, "Resume motion")
+						: translate(language, "Pause motion")
+				}
+				title={
+					paused
+						? translate(language, "Resume motion")
+						: translate(language, "Pause motion")
+				}
 				onClick={setPaused}
 			>
 				{paused ? <Play /> : <Pause />}
@@ -158,7 +169,7 @@ export function Landing({
 			{fish && (
 				<div className="stage">
 					<Scope />
-					<Organism ascii={ascii} paused={paused} />
+					<Organism language={language} ascii={ascii} paused={paused} />
 				</div>
 			)}
 			<div className="identity">
@@ -231,18 +242,18 @@ export function Overview({
 					].map(([count, label]) => (
 						<div key={label}>
 							<strong>{count}</strong>
-							{label}
+							{translate(language, String(label))}
 						</div>
 					))}
 				</div>
-				{fish && <Organism ascii={ascii} paused={paused} />}
+				{fish && <Organism language={language} ascii={ascii} paused={paused} />}
 			</div>
 			{(data.findingLimit ||
 				data.flowLimit ||
 				data.application.limited ||
 				data.topologyLimit) && (
 				<p className="warning" role="status">
-					Partial analysis · Limit reached for{" "}
+					{translate(language, "Partial analysis · Limit reached for")}{" "}
 					{[
 						data.flowLimit && "TCP flows",
 						data.findingLimit && "findings",
@@ -250,8 +261,9 @@ export function Overview({
 						data.topologyLimit && "observed edges",
 					]
 						.filter(Boolean)
+						.map((k) => translate(language, String(k)))
 						.join(", ")}
-					. Counts reflect indexed results.
+					. {translate(language, "Counts reflect indexed results.")}
 				</p>
 			)}
 			<div className="overview-actions">
@@ -259,8 +271,8 @@ export function Overview({
 					<button type="button" className="primary" onClick={replay}>
 						<Play />
 						{data.flows.length === 1
-							? "Replay TCP story"
-							: "Choose a conversation"}
+							? translate(language, "Replay TCP story")
+							: translate(language, "Choose a conversation")}
 					</button>
 				)}
 				<button type="button" onClick={packets}>
@@ -275,8 +287,12 @@ export function Overview({
 				</h3>
 				{Object.entries(data.protocols).map(([p, c]) => (
 					<div className="meter" key={p}>
-						<span>{p}</span>
-						<meter aria-label={p} max={data.count || 1} value={c} />
+						<span>{p === "Unknown" ? translate(language, p) : p}</span>
+						<meter
+							aria-label={p === "Unknown" ? translate(language, p) : p}
+							max={data.count || 1}
+							value={c}
+						/>
 						<span>{c}</span>
 					</div>
 				))}
@@ -305,12 +321,12 @@ export function Overview({
 			<section className="panel">
 				<h3>
 					{data.index.warnings.length ? <CircleAlert /> : <ShieldCheck />}
-					Capture warnings
+					{translate(language, "Capture warnings")}
 				</h3>
 				{data.index.warnings.length ? (
 					<ul>
 						{data.index.warnings.map((w) => (
-							<li key={w}>{w}</li>
+							<li key={w}>{localizeMessage(language, w)}</li>
 						))}
 					</ul>
 				) : (

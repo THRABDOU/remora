@@ -1,12 +1,18 @@
+import { localizeMessage } from "./messages";
+import { fieldLabel } from "../../../packages/localization/glossary";
+import { translate } from "./localization";
+import type { Language } from "../../../packages/localization/lessons";
 import { useEffect, useMemo, useState } from "react";
 import type { ProtocolPacket } from "../../../packages/analyzers/protocols";
 import type { Evidence } from "../../../packages/analyzers/tcp";
 import { makeTimeline } from "../../../packages/timeline";
 
 export function ProtocolReview({
+	language,
 	packets,
 	inspect,
 }: {
+	language: Language;
 	packets: ProtocolPacket[];
 	inspect: (id: number, evidence?: Evidence) => void;
 }) {
@@ -49,10 +55,12 @@ export function ProtocolReview({
 	if (!active) return null;
 	return (
 		<section className="panel">
-			<h3>Protocol observation replay</h3>
+			<h3>{translate(language, "Protocol observation replay")}</h3>
 			<p>
-				Capture-order observations grouped by protocol and observed exchange
-				identifiers. Missing observations may reflect capture coverage.
+				{translate(
+					language,
+					"Capture-order observations grouped by protocol and observed exchange identifiers. Missing observations may reflect capture coverage.",
+				)}
 			</p>
 			<div className="pagination">
 				<button
@@ -65,7 +73,7 @@ export function ProtocolReview({
 						setPlaying(false);
 					}}
 				>
-					Previous exchanges
+					{translate(language, "Previous exchanges")}
 				</button>
 				<span>
 					{page + 1}–{Math.min(page + 100, groups.length)} / {groups.length}
@@ -80,11 +88,11 @@ export function ProtocolReview({
 						setPlaying(false);
 					}}
 				>
-					Next exchanges
+					{translate(language, "Next exchanges")}
 				</button>
 			</div>
 			<label>
-				Observed exchange{" "}
+				{translate(language, "Observed exchange")}{" "}
 				<select
 					value={group}
 					onChange={(event) => {
@@ -110,7 +118,7 @@ export function ProtocolReview({
 						setStep((i) => i - 1);
 					}}
 				>
-					Previous observation
+					{translate(language, "Previous observation")}
 				</button>
 				<button
 					type="button"
@@ -119,7 +127,9 @@ export function ProtocolReview({
 						setPlaying(!playing);
 					}}
 				>
-					{playing ? "Pause observations" : "Play observations"}
+					{playing
+						? translate(language, "Pause observations")
+						: translate(language, "Play observations")}
 				</button>
 				<button
 					type="button"
@@ -129,12 +139,12 @@ export function ProtocolReview({
 						setStep((i) => i + 1);
 					}}
 				>
-					Next observation
+					{translate(language, "Next observation")}
 				</button>
 			</div>
 			<input
 				type="range"
-				aria-label="Protocol observation step"
+				aria-label={translate(language, "Protocol observation step")}
 				min={0}
 				max={activeGroup.length - 1}
 				value={step}
@@ -144,13 +154,19 @@ export function ProtocolReview({
 				}}
 			/>
 			<div className="finding" aria-live="polite">
-				<h3>{active.summary}</h3>
+				<h3>
+					{active.protocol === "HTTP/1.1"
+						? active.summary
+						: localizeMessage(language, active.summary)}
+				</h3>
 				<p dir="ltr">
 					{active.source} → {active.destination}
 				</p>
 				<p className="technical">
-					Packet #{active.packetId} ·{" "}
-					{active.timestampNs === null ? "Untimed" : `${active.timestampNs} ns`}{" "}
+					{translate(language, "Packet")} #{active.packetId} ·{" "}
+					{active.timestampNs === null
+						? translate(language, "Untimed")
+						: `${active.timestampNs} ns`}{" "}
 					· {step + 1} / {activeGroup.length}
 				</p>
 				{active.evidence.map((e) => (
@@ -159,7 +175,7 @@ export function ProtocolReview({
 						key={`${e.field}-${e.byteOffset}`}
 						onClick={() => inspect(e.packetId, e)}
 					>
-						#{e.packetId} {e.field}
+						#{e.packetId} {fieldLabel(e.field, language)}
 					</button>
 				))}
 			</div>

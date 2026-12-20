@@ -1,3 +1,4 @@
+import { reference } from "./reference";
 import type { LessonId } from "../../samples/normal/lessons";
 import type { Language } from "./lessons";
 type Term = { field: string } & Record<
@@ -276,8 +277,24 @@ export const glossary: Record<LessonId, Term[]> = {
 };
 export function fieldHelp(layer: string, field: string, language: Language) {
 	const id = layer.toLowerCase();
-	if (!Object.hasOwn(glossary, id)) return;
-	return glossary[id as LessonId].find((term) => term.field === field)?.[
-		language
-	];
+	const lesson = Object.hasOwn(glossary, id)
+		? glossary[id as LessonId].find((term) => term.field === field)
+		: undefined;
+	if (lesson) return lesson[language];
+	const option = /^Option (\d+)$/.exec(field);
+	const key = option ? "Option" : field;
+	const entry = reference[layer + "." + key] ?? reference[key];
+	const result = entry?.[language];
+	return option && result
+		? { ...result, label: result.label + " " + option[1] }
+		: result;
+}
+const terms = Object.values(glossary).flat();
+export function fieldLabel(field: string, language: Language, layer = "") {
+	if (language === "en") return field;
+	return (
+		fieldHelp(layer, field, language)?.label ??
+		terms.find((term) => term.field === field)?.[language].label ??
+		field
+	);
 }

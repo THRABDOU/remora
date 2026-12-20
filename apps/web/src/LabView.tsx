@@ -22,6 +22,7 @@ export function LabView({
 	teacher.search = "";
 	teacher.hash = "";
 	teacher.searchParams.set("lesson", id);
+	teacher.searchParams.set("lang", language);
 	teacher.searchParams.set("packet", String(lesson.packet));
 	return (
 		<section className="lab">
@@ -89,6 +90,7 @@ export function LabView({
 			<label>
 				{t("link")}{" "}
 				<input
+					dir="ltr"
 					readOnly
 					value={teacher.href}
 					onFocus={(e) => e.target.select()}

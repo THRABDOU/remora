@@ -1,4 +1,6 @@
-import { fieldHelp } from "../../../packages/localization/glossary";
+import { localizeMessage, displayFieldValue } from "./messages";
+
+import { fieldHelp, fieldLabel } from "../../../packages/localization/glossary";
 import {
 	BookOpen,
 	FolderOpen,
@@ -48,8 +50,6 @@ import "./workspace.css";
 
 type Complete = Extract<Response, { kind: "complete" }>;
 type Detail = Extract<Response, { kind: "detail" }>;
-const time = (value: bigint | null) =>
-	value === null ? "Untimed" : `${value} ns`;
 export function App() {
 	const worker = useRef<Worker | null>(null),
 		job = useRef(0),
@@ -92,7 +92,13 @@ export function App() {
 	const evidenceButton = useRef<HTMLButtonElement>(null);
 	const [fish, setFish] = useState(true);
 	const [playOnOpen, setPlayOnOpen] = useState(false);
-	const [language, setLanguage] = useState<Language>("en");
+	const [language, setLanguage] = useState<Language>(() => {
+		const lang = new URLSearchParams(location.search).get("lang");
+		return lang === "ar" || lang === "fr" ? lang : "en";
+	});
+	const tr = (key: string) => translate(language, key);
+	const time = (value: bigint | null) =>
+		value === null ? tr("Untimed") : `${value} ns`;
 	const [lesson, setLesson] = useState<LessonId>("tcp");
 	const lessonTarget = useRef<string | undefined>(undefined);
 	const initialLessonOpen = useRef(openLesson);
@@ -385,21 +391,21 @@ export function App() {
 			return "open | capture info | flows list | flow inspect ID | replay start | replay pause | packet inspect N | filter EXPRESSION | findings list | story export | theme ascii | clear";
 		if (verb === "open" && !action) {
 			picker.current?.click();
-			return "Choose local capture.";
+			return translate(language, "Choose local capture.");
 		}
 		if (verb === "theme" && action === "ascii") {
 			setAscii((v) => !v);
-			return "ASCII mascot toggled.";
+			return translate(language, "ASCII mascot toggled.");
 		}
-		if (!complete) return "Open a capture first.";
+		if (!complete) return translate(language, "Open a capture first.");
 		if (verb === "capture" && action === "info")
-			return `${name} | ${complete.count} packets | ${complete.index.format} | ${complete.warned} warned packets`;
+			return `${name} | ${complete.count} ${tr("packets")} | ${complete.index.format} | ${complete.warned} ${tr("warned packets")}`;
 		if (verb === "flows" && action === "list")
 			return (
 				complete.flows
 					.slice(0, 100)
 					.map((f) => `${f.id}: ${f.endpoints.join(" ↔ ")} (${f.count})`)
-					.join("\n") || "No TCP flows."
+					.join("\n") || translate(language, "No TCP flows.")
 			);
 		if (
 			verb === "flow" &&
@@ -407,7 +413,7 @@ export function App() {
 			complete.flows.some((f) => f.id === arg)
 		) {
 			openStory(arg);
-			return "Flow opened.";
+			return translate(language, "Flow opened.");
 		}
 		if (
 			verb === "packet" &&
@@ -418,22 +424,25 @@ export function App() {
 		) {
 			select(Number(arg));
 			setTab("Packets");
-			return "Packet opened.";
+			return translate(language, "Packet opened.");
 		}
 		if (verb === "filter") {
 			const query = trimmed.slice(6).trim();
 			if (applyFilter(query)) {
 				setTab("Packets");
-				return "Filter applied.";
+				return translate(language, "Filter applied.");
 			}
-			return "Unsupported filter.";
+			return translate(language, "Unsupported filter.");
 		}
 		if (verb === "findings" && action === "list")
 			return (
 				allFindings
 					.slice(0, 100)
-					.map((f) => `${f.severity}: ${f.message} (${f.filter})`)
-					.join("\n") || "No findings from current rules."
+					.map(
+						(f) =>
+							`${translate(language, f.severity)}: ${findingMessage(f)} (${f.filter})`,
+					)
+					.join("\n") || translate(language, "No findings from current rules.")
 			);
 		if (
 			verb === "replay" &&
@@ -442,7 +451,7 @@ export function App() {
 		) {
 			setPlayOnOpen(action === "start");
 			setTab("Replay");
-			return `Replay ${action} requested.`;
+			return tr(`Replay ${action} requested.`);
 		}
 		if (verb === "story" && action === "export" && story) {
 			post({
@@ -451,9 +460,12 @@ export function App() {
 				id: story.id,
 				format: "json",
 			});
-			return "Local JSON export requested; contains capture addresses/evidence.";
+			return translate(
+				language,
+				"Local JSON export requested; contains capture addresses/evidence.",
+			);
 		}
-		return "Unknown or unavailable command. Type help.";
+		return translate(language, "Unknown or unavailable command. Type help.");
 	}
 	useEffect(() => {
 		if (story && tab === "Replay") {
@@ -466,6 +478,10 @@ export function App() {
 			} satisfies Request);
 		}
 	}, [story, storyStep, tab]);
+	const findingMessage = (f: Complete["findings"][number]) =>
+		language !== "en" && f.messageKey
+			? tr(f.messageKey)
+			: localizeMessage(language, f.message);
 	const allFindings = complete?.findings ?? [];
 	const visibleFlows = (complete?.flows ?? []).filter((f) =>
 		f.endpoints.join(" ").toLowerCase().includes(flowQuery.toLowerCase()),
@@ -501,7 +517,7 @@ export function App() {
 			</div>
 			{detail && (
 				<>
-					<p className="technical metadata">
+					<p className="technical metadata" dir="ltr">
 						#{detail.frame.id} · {time(detail.frame.timestampNs)}
 						<br />
 						IF {detail.frame.interfaceId} · {translate(language, "Offset")}{" "}
@@ -513,7 +529,7 @@ export function App() {
 					)}
 					{detail.decoded.warnings.map((w) => (
 						<p key={w} className="warning">
-							{w}
+							{localizeMessage(language, w)}
 						</p>
 					))}
 					{detail.decoded.layers.map((l) => (
@@ -527,7 +543,7 @@ export function App() {
 						>
 							<summary>
 								<ChevronRight />
-								{l.name}
+								{l.name === "IPv6 extension" ? tr(l.name) : l.name}
 								<small>
 									{l.fields.length} {translate(language, "fields")}
 								</small>
@@ -538,21 +554,26 @@ export function App() {
 									className={field === f ? "field active" : "field"}
 									key={`${f.name}-${f.byteOffset}`}
 									aria-pressed={field === f}
+									aria-description={
+										fieldHelp(l.name, f.name, language)?.description
+									}
 									onPointerEnter={() => setPreviewField(f)}
 									onPointerLeave={() => setPreviewField(undefined)}
 									onFocus={() => setPreviewField(f)}
 									onBlur={() => setPreviewField(undefined)}
 									onClick={() => chooseField(f)}
 								>
-									<span>{f.name}</span>
-									<bdi dir="ltr">{f.value}</bdi>
+									<span>{fieldLabel(f.name, language, l.name)}</span>
+									<bdi dir="ltr">
+										{displayFieldValue(language, f.name, f.value)}
+									</bdi>
 								</button>
 							))}
 						</details>
 					))}
 					{field && field.byteLength > 0 && (
 						<div className="field-readout" dir="ltr">
-							<b>{field.name}</b>
+							<b>{fieldLabel(field.name, language, selectedLayer?.name)}</b>
 							<span>
 								{translate(language, field.byteLength === 1 ? "Byte" : "Bytes")}{" "}
 								{field.byteOffset}
@@ -657,7 +678,7 @@ export function App() {
 								);
 							})}
 					</div>
-					<pre className="ascii">
+					<pre className="ascii" dir="ltr">
 						{bytes &&
 							Array.from(bytes, (b) =>
 								b >= 32 && b <= 126 ? String.fromCharCode(b) : ".",
@@ -672,6 +693,7 @@ export function App() {
 	);
 	const motionTools = (
 		<MotionTools
+			language={language}
 			paused={paused}
 			ascii={ascii}
 			toggle={() => setAscii(!ascii)}
@@ -681,14 +703,14 @@ export function App() {
 	return (
 		<div className="shell" data-paused={paused}>
 			<a href="#main" className="skip">
-				Skip to content
+				{translate(language, "Skip to content")}
 			</a>
 			<header className="bar">
 				{!isHome && (
 					<button
 						type="button"
 						className="menu"
-						aria-label="Workspace menu"
+						aria-label={translate(language, "Workspace menu")}
 						aria-expanded={menu}
 						onClick={() => setMenu(!menu)}
 					>
@@ -698,7 +720,9 @@ export function App() {
 				<div className="brand" dir="ltr">
 					<img src={disc} alt="" />
 					{isHome ? (
-						<span>Network Protocol Visualization Engine</span>
+						<span>
+							{translate(language, "Network Protocol Visualization Engine")}
+						</span>
 					) : (
 						<h1>REMORA</h1>
 					)}
@@ -750,7 +774,7 @@ export function App() {
 				type="file"
 				accept=".pcap,.pcapng"
 				hidden
-				aria-label="Capture file"
+				aria-label={translate(language, "Capture file")}
 				onChange={(event) => {
 					const file = event.target.files?.[0];
 					if (file) open(file);
@@ -805,7 +829,7 @@ export function App() {
 					data-tab={tab}
 					data-menu={menu}
 				>
-					<nav aria-label="Workspace">
+					<nav aria-label={translate(language, "Workspace")}>
 						{(Object.keys(icons) as Array<keyof typeof icons>)
 							.filter((t) => name || t === "Overview" || t === "Lab")
 							.map((t) => {
@@ -846,7 +870,8 @@ export function App() {
 								onClick={showEvidence}
 							>
 								<PanelRightOpen />
-								Evidence {detail && `#${detail.frame.id}`}
+								{translate(language, "Evidence")}{" "}
+								{detail && `#${detail.frame.id}`}
 							</button>
 						)}
 						{loading && (
@@ -855,15 +880,16 @@ export function App() {
 									<div className="processing" data-indexing={progress < size}>
 										<FileIcon />
 										<Organism
+											language={language}
 											ascii={ascii}
 											paused={paused}
 											progress={progress < size ? progress / size : undefined}
 										/>
 									</div>
 								)}
-								<h2>{status}</h2>
+								<h2>{localizeMessage(language, status)}</h2>
 								<progress
-									aria-label="Indexing capture"
+									aria-label={translate(language, "Indexing capture")}
 									value={progress < size ? progress : undefined}
 									max={size || 1}
 								/>
@@ -876,7 +902,7 @@ export function App() {
 							<div className="error-state" role="alert">
 								<CircleAlert />
 								<h2>{translate(language, "Capture error")}</h2>
-								<p>{status}</p>
+								<p>{localizeMessage(language, status)}</p>
 								<button type="button" onClick={() => clear()}>
 									{translate(language, "Return to start")}
 								</button>
@@ -893,7 +919,9 @@ export function App() {
 								/>
 							</>
 						)}
-						{tab === "Terminal" && <Terminal run={execute} />}
+						{tab === "Terminal" && (
+							<Terminal language={language} run={execute} />
+						)}
 						{tab === "Settings" && (
 							<>
 								<h2>{translate(language, "Settings")}</h2>
@@ -904,7 +932,7 @@ export function App() {
 										{languagePicker}
 									</div>
 									<label>
-										Show organism
+										{translate(language, "Show organism")}
 										<input
 											type="checkbox"
 											checked={fish}
@@ -912,7 +940,7 @@ export function App() {
 										/>
 									</label>
 									<label>
-										ASCII organism
+										{translate(language, "ASCII organism")}
 										<input
 											type="checkbox"
 											checked={ascii}
@@ -920,17 +948,28 @@ export function App() {
 										/>
 									</label>
 									<label>
-										Pause visual motion
+										{translate(language, "Pause visual motion")}
 										<input
 											type="checkbox"
 											checked={paused}
 											onChange={() => setPaused(!paused)}
 										/>
 									</label>
-									{fish && <Organism ascii={ascii} paused={paused} />}
+									{fish && (
+										<Organism
+											language={language}
+											ascii={ascii}
+											paused={paused}
+										/>
+									)}
 								</div>
 								<h3>{translate(language, "Local session")}</h3>
-								<p>Capture limit 100 MiB · Capture data held in memory only.</p>
+								<p>
+									{translate(
+										language,
+										"Capture limit 100 MiB · Capture data held in memory only.",
+									)}
+								</p>
 								<button
 									type="button"
 									onClick={() => clear("Local data cleared")}
@@ -943,11 +982,18 @@ export function App() {
 							<>
 								<h2>{translate(language, "Observed communication")}</h2>
 								<p>
-									Directed endpoint pairs from captured frames. No physical
-									links inferred.
+									{translate(
+										language,
+										"Directed endpoint pairs from captured frames. No physical links inferred.",
+									)}
 								</p>
 								{complete.topologyLimit && (
-									<p>Edge budget reached. View is partial.</p>
+									<p>
+										{translate(
+											language,
+											"Edge budget reached. View is partial.",
+										)}
+									</p>
 								)}
 								<div className="pagination">
 									<button
@@ -957,7 +1003,10 @@ export function App() {
 									>
 										{translate(language, "Previous")}
 									</button>
-									<span>{complete.edges.length} observed edges</span>
+									<span>
+										{complete.edges.length}{" "}
+										{translate(language, "observed edges")}
+									</span>
 									<button
 										type="button"
 										disabled={edgePage + 100 >= complete.edges.length}
@@ -970,19 +1019,20 @@ export function App() {
 									<article className="edge" key={e.id}>
 										<div className="route" dir="ltr">
 											<bdi>{e.source}</bdi>
-											<span aria-label="to" role="img" />
+											<span aria-label={translate(language, "to")} role="img" />
 											<bdi>{e.destination}</bdi>
 										</div>
 										<small>
 											{e.protocol} · {e.count}{" "}
-											{e.count === 1 ? "packet" : "packets"} · Interface{" "}
-											{e.interfaceId}
+											{tr(e.count === 1 ? "packet" : "packets")} ·{" "}
+											{translate(language, "Interface")} {e.interfaceId}
 										</small>
 										<button
 											type="button"
 											onClick={() => inspect(e.firstPacket)}
 										>
-											Inspect first packet #{e.firstPacket}
+											{translate(language, "Inspect first packet")} #
+											{e.firstPacket}
 										</button>
 									</article>
 								))}
@@ -997,6 +1047,7 @@ export function App() {
 											{translate(language, "Replay protocol observations")}
 										</summary>
 										<ProtocolReview
+											language={language}
 											packets={complete.application.packets}
 											inspect={inspect}
 										/>
@@ -1009,7 +1060,7 @@ export function App() {
 											.slice(0, 100)
 											.map((c) => (
 												<article className="finding" key={c.id}>
-													<p>{c.message}</p>
+													<p>{localizeMessage(language, c.message)}</p>
 													{Array.from(
 														new Map(
 															c.evidence.map((e) => [
@@ -1023,7 +1074,7 @@ export function App() {
 															key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 															onClick={() => inspect(e.packetId, e)}
 														>
-															#{e.packetId} {e.field}
+															#{e.packetId} {fieldLabel(e.field, language)}
 														</button>
 													))}
 												</article>
@@ -1031,16 +1082,29 @@ export function App() {
 									</>
 								)}
 								{complete.application.limited && (
-									<p>Application observation budget reached.</p>
+									<p>
+										{translate(
+											language,
+											"Application observation budget reached.",
+										)}
+									</p>
 								)}
 								{complete.findingCount === 0 && (
 									<p className="no-findings">
 										<ShieldCheck />
-										No findings from current protocol rules.
+										{translate(
+											language,
+											"No findings from current protocol rules.",
+										)}
 									</p>
 								)}
 								{complete.findingLimit && (
-									<p>Finding budget reached. Analysis is partial.</p>
+									<p>
+										{translate(
+											language,
+											"Finding budget reached. Analysis is partial.",
+										)}
+									</p>
 								)}
 								<div className="pagination">
 									<button
@@ -1050,7 +1114,9 @@ export function App() {
 									>
 										{translate(language, "Previous")}
 									</button>
-									<span>{complete.findingCount} findings</span>
+									<span>
+										{complete.findingCount} {translate(language, "findings")}
+									</span>
 									<button
 										type="button"
 										disabled={findingPage + 100 >= complete.findingCount}
@@ -1061,18 +1127,27 @@ export function App() {
 								</div>
 								{findingRows.map((f) => (
 									<article key={f.id} className="finding">
-										<strong>{f.message}</strong>
+										<strong>{findingMessage(f)}</strong>
 										<input
-											aria-label="Wireshark display filter"
+											aria-label={translate(
+												language,
+												"Wireshark display filter",
+											)}
 											readOnly
 											value={f.filter}
 											onFocus={(e) => e.target.select()}
 										/>
 										<p>
-											{f.severity} · {f.confidence} confidence
+											{translate(language, f.severity)} ·{" "}
+											{translate(language, `${f.confidence} confidence`)}
 										</p>
 										{f.alternatives.length > 0 && (
-											<p>Possible explanations: {f.alternatives.join(", ")}</p>
+											<p>
+												{translate(language, "Possible explanations")}:{" "}
+												{f.alternatives
+													.map((v) => localizeMessage(language, v))
+													.join(", ")}
+											</p>
 										)}
 										{f.evidence.map((e) => (
 											<button
@@ -1080,13 +1155,13 @@ export function App() {
 												key={`${e.packetId}-${e.field}-${e.byteOffset}`}
 												onClick={() => inspect(e.packetId, e)}
 											>
-												#{e.packetId} {e.field}
+												#{e.packetId} {fieldLabel(e.field, language)}
 											</button>
 										))}
 									</article>
 								))}
 								<h3>
-									Application observations (
+									{translate(language, "Application observations")} (
 									{complete.application.packets.length})
 								</h3>
 								{complete.application.packets.slice(0, 100).map((p) => (
@@ -1095,7 +1170,10 @@ export function App() {
 											type="button"
 											onClick={() => inspect(p.packetId, p.evidence[0])}
 										>
-											#{p.packetId} {p.summary}
+											#{p.packetId}{" "}
+											{p.protocol === "HTTP/1.1"
+												? p.summary
+												: localizeMessage(language, p.summary)}
 										</button>
 										<small>
 											{p.source} → {p.destination}
@@ -1103,7 +1181,12 @@ export function App() {
 									</div>
 								))}
 								{complete.application.packets.length > 100 && (
-									<p>Showing first 100 application observations.</p>
+									<p>
+										{translate(
+											language,
+											"Showing first 100 application observations.",
+										)}
+									</p>
 								)}
 							</>
 						)}
@@ -1111,7 +1194,7 @@ export function App() {
 							<>
 								<h2>{translate(language, "TCP conversations")}</h2>
 								<label>
-									Filter endpoints{" "}
+									{translate(language, "Filter endpoints")}{" "}
 									<input
 										value={flowQuery}
 										onChange={(e) => {
@@ -1127,11 +1210,16 @@ export function App() {
 										setFlowPage(0);
 									}}
 								>
-									{flowSort ? "Sort by capture order" : "Sort by packet count"}
+									{flowSort
+										? translate(language, "Sort by capture order")
+										: translate(language, "Sort by packet count")}
 								</button>
 								{complete.flowLimit && (
 									<p role="status">
-										Flow observation limit reached. Analysis is partial.
+										{translate(
+											language,
+											"Flow observation limit reached. Analysis is partial.",
+										)}
 									</p>
 								)}
 								{!complete.flows.length && (
@@ -1147,7 +1235,7 @@ export function App() {
 									</button>
 									<span>
 										{visibleFlows.length}{" "}
-										{visibleFlows.length === 1 ? "flow" : "flows"}
+										{tr(visibleFlows.length === 1 ? "flow" : "flows")}
 									</span>
 									<button
 										type="button"
@@ -1164,18 +1252,19 @@ export function App() {
 											<ChevronRight />
 										</button>
 										<small>
-											{f.count} packets · Interface {f.interfaceId} · Epoch{" "}
-											{f.epoch} ·{" "}
+											{f.count} {translate(language, "packets")} ·{" "}
+											{translate(language, "Interface")} {f.interfaceId} ·{" "}
+											{translate(language, "Epoch")} {f.epoch} ·{" "}
 											{f.durationNs === null
-												? "Duration unknown"
+												? translate(language, "Duration unknown")
 												: `${f.durationNs} ns`}{" "}
 											·{" "}
 											{f.closed
-												? "Reset observed"
+												? translate(language, "Reset observed")
 												: f.started
-													? "Traffic observed"
-													: "Opening observed"}
-											{f.limited ? " · Partial" : ""}
+													? translate(language, "Traffic observed")
+													: translate(language, "Opening observed")}
+											{f.limited ? ` · ${tr("Partial analysis")}` : ""}
 										</small>
 									</div>
 								))}
@@ -1213,11 +1302,15 @@ export function App() {
 								/>
 							) : (
 								<>
-									<h2>TCP story</h2>
+									<h2>{translate(language, "TCP story")}</h2>
 									<button type="button" onClick={() => setTab("Flows")}>
 										{translate(language, "Choose a conversation")}
 									</button>
-									{flowId && <p role="status">Analyzing flow…</p>}
+									{flowId && (
+										<p role="status">
+											{translate(language, "Analyzing flow…")}
+										</p>
+									)}
 								</>
 							))}
 						{complete && tab === "Overview" && (
@@ -1247,16 +1340,22 @@ export function App() {
 									}}
 								>
 									<label>
-										Packet filter{" "}
+										{translate(language, "Packet filter")}{" "}
 										<input
+											dir="ltr"
 											value={filterInput}
 											onChange={(e) => setFilterInput(e.target.value)}
-											placeholder="tcp or frame.number == 2"
+											placeholder={translate(
+												language,
+												"tcp or frame.number == 2",
+											)}
 										/>
 									</label>
 									<button type="submit">{translate(language, "Apply")}</button>
 								</form>
-								{filterError && <p role="alert">{filterError}</p>}
+								{filterError && (
+									<p role="alert">{localizeMessage(language, filterError)}</p>
+								)}
 								<div className="pagination">
 									<button
 										type="button"
@@ -1283,7 +1382,7 @@ export function App() {
 										<thead>
 											<tr>
 												<th>{translate(language, "No.")}</th>
-												<th>Δ from first</th>
+												<th>{translate(language, "Δ from first")}</th>
 												<th>{translate(language, "Source")}</th>
 												<th>{translate(language, "Destination")}</th>
 												<th>{translate(language, "Protocol")}</th>
@@ -1309,7 +1408,7 @@ export function App() {
 																if (n >= 0) setStoryStep(n);
 																inspect(r.frame.id);
 															}}
-															aria-label={`Inspect packet ${r.frame.id}`}
+															aria-label={`${tr("Inspect packet")} ${r.frame.id}`}
 														>
 															{r.frame.id}
 														</button>
@@ -1323,7 +1422,9 @@ export function App() {
 													<td>{r.source || "—"}</td>
 													<td>{r.destination || "—"}</td>
 													<td>
-														{r.protocol}
+														{r.protocol === "Unknown"
+															? tr("Unknown")
+															: r.protocol}
 														{r.warning ? " ⚠" : ""}
 													</td>
 													<td>{r.frame.capturedLength}</td>
@@ -1360,7 +1461,8 @@ export function App() {
 					className={error ? "fault" : complete?.index.partial ? "warning" : ""}
 				>
 					<ShieldCheck />
-					{status} · Local only
+					{localizeMessage(language, status)} ·{" "}
+					{translate(language, "Local only")}
 				</span>
 				{complete && (
 					<span className="totals" dir="ltr">
@@ -1372,13 +1474,13 @@ export function App() {
 								{translate(language, "Partial analysis")}
 							</span>
 						)}
-						{complete.count} {complete.count === 1 ? "packet" : "packets"}
+						{complete.count} {tr(complete.count === 1 ? "packet" : "packets")}
 						{" / "}
 						{complete.flows.length} TCP{" "}
-						{complete.flows.length === 1 ? "flow" : "flows"}
+						{tr(complete.flows.length === 1 ? "flow" : "flows")}
 						{" / "}
 						{complete.findingCount}{" "}
-						{complete.findingCount === 1 ? "finding" : "findings"}
+						{tr(complete.findingCount === 1 ? "finding" : "findings")}
 					</span>
 				)}
 				{fish &&
