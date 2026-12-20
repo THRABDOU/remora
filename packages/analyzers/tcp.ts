@@ -83,6 +83,12 @@ function flags(n: number) {
 	);
 }
 export function analyzeTcp(flow: Flow): Story {
+	return analyze(flow);
+}
+export function indexTcpFindings(flow: Flow, limit: number): Finding[] {
+	return analyze(flow, limit).findings;
+}
+function analyze(flow: Flow, findingsOnlyLimit?: number): Story {
 	const story: Story = {
 		id: flow.id,
 		protocol: "TCP",
@@ -135,6 +141,11 @@ export function analyzeTcp(flow: Flow): Story {
 		alternatives: string[] = [],
 		extra: Evidence[] = [],
 	) {
+		if (
+			findingsOnlyLimit !== undefined &&
+			story.findings.length >= findingsOnlyLimit
+		)
+			return;
 		story.findings.push({
 			id: `${flow.id}-${ruleId}-${p.packetId}`,
 			ruleId,
@@ -454,6 +465,8 @@ export function analyzeTcp(flow: Flow): Story {
 					);
 			}
 		}
+		// Indexing needs findings only. Build the replay and its evidence on selection.
+		if (findingsOnlyLimit !== undefined) continue;
 		story.steps.push({
 			id: `${flow.id}-${p.packetId}`,
 			timestampNs: p.timestampNs,

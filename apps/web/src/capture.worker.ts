@@ -7,6 +7,7 @@ import { decode } from "../../../packages/protocols";
 import { FlowTracker, summarize } from "../../../packages/flows";
 import {
 	analyzeTcp,
+	indexTcpFindings,
 	type Finding,
 	type Story,
 } from "../../../packages/analyzers/tcp";
@@ -82,7 +83,13 @@ async function handle(request: Request) {
 			const flow = tracker.add(frame, d);
 			application.add(frame, d, flow);
 			topology.add(frame, d);
-			layers.push(d.layers.map((l) => l.name));
+			const lastLayers = layers.at(-1);
+			layers.push(
+				lastLayers?.length === d.layers.length &&
+					d.layers.every((l, i) => lastLayers[i] === l.name)
+					? lastLayers
+					: d.layers.map((l) => l.name),
+			);
 			if (d.warnings.length || frame.capturedLength < frame.originalLength)
 				warned++;
 			if (frame.timestampNs !== null) {
@@ -96,8 +103,8 @@ async function handle(request: Request) {
 		const tcpFindings: Finding[] = [];
 		let findingLimit = false;
 		for (const flow of tracker.flows) {
-			const found = analyzeTcp(flow).findings;
 			const remaining = 10000 - tcpFindings.length;
+			const found = indexTcpFindings(flow, remaining + 1);
 			tcpFindings.push(...found.slice(0, remaining));
 			if (found.length > remaining) {
 				findingLimit = true;
@@ -133,13 +140,24 @@ async function handle(request: Request) {
 		if (request.kind === "page") {
 			const rows: Row[] = [];
 			const predicate = parseFilter(request.filter);
-			const matches = index.frames.filter((f) =>
-				predicate(f.id, layers[f.id - 1] ?? []),
-			);
-			for (const frame of matches.slice(
-				request.start,
-				request.start + PAGE_SIZE,
-			)) {
+			let total = 0;
+			const page: CaptureIndex["frames"] = [];
+			if (
+				!request.filter.trim() ||
+				request.filter.trim().toLowerCase() === "all"
+			) {
+				total = index.frames.length;
+				page.push(
+					...index.frames.slice(request.start, request.start + PAGE_SIZE),
+				);
+			} else {
+				for (const f of index.frames) {
+					if (!predicate(f.id, layers[f.id - 1] ?? [])) continue;
+					if (total >= request.start && page.length < PAGE_SIZE) page.push(f);
+					total++;
+				}
+			}
+			for (const frame of page) {
 				const d = decode(
 					await source.read(frame.fileOffset, frame.capturedLength),
 					frame.linkType,
@@ -159,7 +177,7 @@ async function handle(request: Request) {
 				kind: "page",
 				token: request.token,
 				rows,
-				total: matches.length,
+				total,
 			});
 		} else if (request.kind === "findings") {
 			send({

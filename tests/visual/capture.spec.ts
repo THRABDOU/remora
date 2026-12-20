@@ -89,6 +89,54 @@ test("50 MiB synthetic benchmark and cancellation", async ({ page }, info) => {
 	await page.getByLabel("Capture file").setInputFiles(file);
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(page.getByText("Canceled · Local only")).toBeVisible();
+	// Optional Chromium-only sampling of the dedicated worker isolate.
+	const samples: number[] = [];
+	let stopSampling = () => {};
+	if (process.env.REMORA_PROFILE_WORKER) {
+		const cdp = await page.context().newCDPSession(page);
+		const { targetInfos } = await cdp.send("Target.getTargets");
+		const before = new Set(targetInfos.map((t) => t.targetId));
+		let sessionId: string | undefined;
+		let busy = false;
+		cdp.on("Target.receivedMessageFromTarget", (event) => {
+			if (event.sessionId !== sessionId) return;
+			const result = JSON.parse(event.message).result;
+			if (result?.usedSize)
+				samples.push(result.usedSize + (result.backingStorageSize ?? 0));
+			busy = false;
+		});
+		const timer = setInterval(async () => {
+			if (busy) return;
+			busy = true;
+			try {
+				if (!sessionId) {
+					const targets = await cdp.send("Target.getTargets");
+					const target = targets.targetInfos.find(
+						(t) =>
+							t.type === "worker" &&
+							!before.has(t.targetId) &&
+							t.url.includes("capture.worker"),
+					);
+					if (!target) {
+						busy = false;
+						return;
+					}
+					sessionId = (
+						await cdp.send("Target.attachToTarget", {
+							targetId: target.targetId,
+						})
+					).sessionId;
+				}
+				await cdp.send("Target.sendMessageToTarget", {
+					sessionId,
+					message: JSON.stringify({ id: 1, method: "Runtime.getHeapUsage" }),
+				});
+			} catch {
+				busy = false;
+			}
+		}, 50);
+		stopSampling = () => clearInterval(timer);
+	}
 	const start = Date.now();
 	await page.evaluate(() => {
 		(
@@ -100,6 +148,16 @@ test("50 MiB synthetic benchmark and cancellation", async ({ page }, info) => {
 		timeout: 30000,
 	});
 	console.log("50 MiB upload-to-index milliseconds:", Date.now() - start);
+	stopSampling();
+	if (process.env.REMORA_PROFILE_WORKER) {
+		console.log(
+			"Worker heap + backing storage sampled high water (bytes)",
+			Math.max(...samples),
+			"samples",
+			samples.length,
+		);
+		expect(samples.length).toBeGreaterThan(0);
+	}
 	const metrics = await page.evaluate(() => {
 		const tasks = (
 			globalThis as typeof globalThis & { remoraLongTasks: number[] }

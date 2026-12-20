@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { indexCapture, memorySource } from "../../packages/capture";
 import { decode } from "../../packages/protocols";
 import { FlowTracker } from "../../packages/flows";
-import { analyzeTcp } from "../../packages/analyzers/tcp";
+import { analyzeTcp, indexTcpFindings } from "../../packages/analyzers/tcp";
 import { reassemble } from "../../packages/reassembly";
 import { pcap, handshake, tcpFrame } from "../../samples/normal/synthetic";
 async function flowSet(frames: Uint8Array[]) {
@@ -248,4 +248,21 @@ test("multiple DNS messages and TLS records preserve complete fields before trun
 			.map((f) => f.value),
 	).toEqual(["1", "2"]);
 	expect(tls?.warnings?.[0]).toContain("Incomplete");
+});
+
+test("indexing preserves findings and reuses only identical TCP field locations", async () => {
+	const [flow] = await flowSet([
+		...handshake(),
+		tcpFrame(16, false, 101, 201, new Uint8Array(5)),
+		tcpFrame(4),
+	]);
+	if (!flow) throw Error("Missing flow");
+	expect(flow.packets[0]?.evidence).toBe(flow.packets[1]?.evidence);
+	expect(flow.packets[3]?.evidence).not.toBe(flow.packets[2]?.evidence);
+	const full = analyzeTcp(flow),
+		index = indexTcpFindings(flow, 10001);
+	expect(full.findings.length).toBeGreaterThan(0);
+	expect(index).toEqual(full.findings);
+
+	expect(indexTcpFindings(flow, 1)).toEqual(full.findings.slice(0, 1));
 });

@@ -7,7 +7,7 @@ export interface Observation {
 	from: string;
 	to: string;
 	tcp: Tcp;
-	evidence: Field[];
+	evidence: readonly Omit<Field, "value">[];
 	truncated: boolean;
 }
 export interface Flow {
@@ -29,6 +29,7 @@ export class FlowTracker {
 	readonly flows: Flow[] = [];
 	private active = new Map<string, Flow>();
 	private count = 0;
+	private lastLayout: Observation["evidence"] = [];
 	limited = false;
 	add(frame: Frame, decoded: Decoded) {
 		const tcp = decoded.tcp;
@@ -73,14 +74,8 @@ export class FlowTracker {
 		}
 		const fields = decoded.layers
 			.filter((l) => ["TCP", "IPv4", "IPv6"].includes(l.name))
-			.flatMap((l) => l.fields);
-		flow.packets.push({
-			packetId: frame.id,
-			timestampNs: frame.timestampNs,
-			from,
-			to,
-			tcp,
-			evidence: fields.filter((f) =>
+			.flatMap((l) => l.fields)
+			.filter((f) =>
 				[
 					"Flags",
 					"Sequence",
@@ -94,7 +89,31 @@ export class FlowTracker {
 					"Data offset",
 					"Captured TCP payload",
 				].includes(f.name),
-			),
+			);
+		// Evidence stores locations only. Share identical layouts without retaining packet values.
+		const previous = this.lastLayout;
+		if (
+			fields.length !== previous.length ||
+			!fields.every((f, i) => {
+				const old = previous[i];
+				return (
+					old &&
+					old.name === f.name &&
+					old.byteOffset === f.byteOffset &&
+					old.byteLength === f.byteLength &&
+					old.bitOffset === f.bitOffset &&
+					old.bitLength === f.bitLength
+				);
+			})
+		)
+			this.lastLayout = fields.map(({ value: _, ...span }) => span);
+		flow.packets.push({
+			packetId: frame.id,
+			timestampNs: frame.timestampNs,
+			from: flow.endpoints[from === flow.endpoints[0] ? 0 : 1],
+			to: flow.endpoints[to === flow.endpoints[0] ? 0 : 1],
+			tcp,
+			evidence: this.lastLayout,
 			truncated:
 				tcp.payloadLength !== tcp.declaredPayloadLength ||
 				frame.capturedLength < frame.originalLength,
