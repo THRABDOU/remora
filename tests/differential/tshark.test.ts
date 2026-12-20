@@ -1,10 +1,41 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+	readFileSync,
+	closeSync,
+	openSync,
+	writeFileSync,
+	mkdtempSync,
+	rmSync,
+} from "node:fs";
 import { test, expect } from "vitest";
 import { pcap, pcapng, handshake } from "../../samples/normal/synthetic";
 import { indexCapture, memorySource } from "../../packages/capture";
 import { decode } from "../../packages/protocols";
 import { lessonCapture, lessonIds } from "../../samples/normal/lessons";
+
+// Linux TShark rejects the socket created by Node's input option.
+// Inherit a regular file as stdin so TShark never needs to reopen its path.
+function tshark(bytes: Uint8Array, args: string[]) {
+	const dir = mkdtempSync(join(tmpdir(), "remora-tshark-"));
+	try {
+		const file = join(dir, "capture.pcap");
+		writeFileSync(file, bytes, { mode: 0o600 });
+		const fd = openSync(file, "r");
+		try {
+			return execFileSync(
+				process.env.TSHARK ?? "tshark",
+				["-n", "-r", "-", ...args],
+				{ encoding: "utf8", stdio: [fd, "pipe", "pipe"] },
+			);
+		} finally {
+			closeSync(fd);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
 
 const mixedPacketBlock = (little: boolean) => {
 	const bytes = pcapng(little, handshake());
@@ -24,37 +55,30 @@ test.each([
 	mixedPacketBlock(true),
 	mixedPacketBlock(false),
 ])("compare TCP fields with TShark", async (bytes) => {
-	const output = execFileSync(
-		process.env.TSHARK ?? "tshark",
-		[
-			"-n",
-			"-r",
-			"-",
-			"-T",
-			"fields",
-			"-e",
-			"frame.number",
-			"-e",
-			"frame.cap_len",
-			"-e",
-			"ip.src",
-			"-e",
-			"ip.dst",
-			"-e",
-			"tcp.srcport",
-			"-e",
-			"tcp.dstport",
-			"-e",
-			"tcp.seq_raw",
-			"-e",
-			"tcp.ack_raw",
-			"-e",
-			"tcp.flags",
-			"-e",
-			"frame.time_epoch",
-		],
-		{ encoding: "utf8", input: bytes },
-	);
+	const output = tshark(bytes, [
+		"-T",
+		"fields",
+		"-e",
+		"frame.number",
+		"-e",
+		"frame.cap_len",
+		"-e",
+		"ip.src",
+		"-e",
+		"ip.dst",
+		"-e",
+		"tcp.srcport",
+		"-e",
+		"tcp.dstport",
+		"-e",
+		"tcp.seq_raw",
+		"-e",
+		"tcp.ack_raw",
+		"-e",
+		"tcp.flags",
+		"-e",
+		"frame.time_epoch",
+	]);
 	const rows = output
 		.trim()
 		.split(/\r?\n/)
@@ -102,11 +126,7 @@ test.each(lessonIds)(
 	"TShark identifies bundled %s lesson protocol",
 	async (id) => {
 		const bytes = lessonCapture(id);
-		const output = execFileSync(
-			process.env.TSHARK ?? "tshark",
-			["-n", "-r", "-", "-T", "fields", "-e", "frame.protocols"],
-			{ encoding: "utf8", input: bytes },
-		);
+		const output = tshark(bytes, ["-T", "fields", "-e", "frame.protocols"]);
 		const rows = output.trim().split(/\r?\n/);
 		const index = await indexCapture(memorySource(bytes));
 		const [oracleField, localField] = (
@@ -118,11 +138,7 @@ test.each(lessonIds)(
 				icmp: ["icmp.type", "Type"],
 			} as const
 		)[id];
-		const pdml = execFileSync(
-			process.env.TSHARK ?? "tshark",
-			["-n", "-r", "-", "-T", "pdml"],
-			{ encoding: "utf8", input: bytes },
-		);
+		const pdml = tshark(bytes, ["-T", "pdml"]);
 		const packets = pdml.split("<packet>").slice(1);
 		expect(packets.length).toBe(index.frames.length);
 		for (const [i, frame] of index.frames.entries()) {
@@ -170,35 +186,28 @@ test.skipIf(!process.env.REMORA_LAB_CAPTURE)(
 		const raw = readFileSync(path);
 		const index = await indexCapture(memorySource(raw));
 		expect(index.partial).toBe(false);
-		const output = execFileSync(
-			process.env.TSHARK ?? "tshark",
-			[
-				"-n",
-				"-r",
-				"-",
-				"-T",
-				"fields",
-				"-e",
-				"frame.number",
-				"-e",
-				"frame.cap_len",
-				"-e",
-				"ip.src",
-				"-e",
-				"ip.dst",
-				"-e",
-				"tcp.srcport",
-				"-e",
-				"tcp.dstport",
-				"-e",
-				"tcp.seq_raw",
-				"-e",
-				"tcp.ack_raw",
-				"-e",
-				"tcp.flags",
-			],
-			{ encoding: "utf8", input: raw },
-		);
+		const output = tshark(raw, [
+			"-T",
+			"fields",
+			"-e",
+			"frame.number",
+			"-e",
+			"frame.cap_len",
+			"-e",
+			"ip.src",
+			"-e",
+			"ip.dst",
+			"-e",
+			"tcp.srcport",
+			"-e",
+			"tcp.dstport",
+			"-e",
+			"tcp.seq_raw",
+			"-e",
+			"tcp.ack_raw",
+			"-e",
+			"tcp.flags",
+		]);
 		const rows = output
 			.trim()
 			.split(/\r?\n/)
